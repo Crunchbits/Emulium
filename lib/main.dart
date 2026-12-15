@@ -948,11 +948,11 @@ class _ObtainiumState extends State<Obtainium> with WidgetsBindingObserver {
     } else {
       final bool isFirstRun = settingsProvider.checkAndFlipFirstRun();
       if (isFirstRun) {
-        logs.add('This is the first ever run of ObtainX.');
+        logs.add('This is the first ever run of Emulium.');
         if (!settingsProvider.isTV) {
           unawaited(Permission.notification.request());
         }
-        // If this is the first run, add ObtainX to the Apps list
+        // If this is the first run, add Emulium to the Apps list
         if (!AppDistribution.fdroid) {
           getInstalledInfo(obtainiumId, includeOwnDebugBuild: true)
               .then((value) {
@@ -961,8 +961,8 @@ class _ObtainiumState extends State<Obtainium> with WidgetsBindingObserver {
                     App(
                       id: obtainiumId,
                       url: obtainiumUrl,
-                      author: 'Bikram-Agarwal',
-                      name: 'ObtainX',
+                      author: 'Crunchbits',
+                      name: 'Emulium',
                       installedVersion: value!.versionName,
                       latestVersion: value.versionName!,
                       apkUrls: [],
@@ -1060,7 +1060,7 @@ class _ObtainiumState extends State<Obtainium> with WidgetsBindingObserver {
             appFontFamily,
           );
           return MaterialApp(
-            title: 'ObtainX',
+            title: 'Emulium',
             scrollBehavior: const AppScrollBehavior(),
             // easy_localization's delegates carry the framework Material
             // localizations (for the packages still on flutter/material);

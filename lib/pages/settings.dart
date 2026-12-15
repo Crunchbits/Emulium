@@ -10,7 +10,6 @@ import 'package:easy_localization/easy_localization.dart' hide TextDirection;
 import 'package:expressive_loading_indicator/expressive_loading_indicator.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:obtainium/app_distribution.dart';
 import 'package:obtainium/installers/root_installer.dart';
 import 'package:obtainium/layout_breakpoints.dart';
 import 'package:obtainium/widgets/help_hint_icon.dart';
@@ -77,14 +76,6 @@ IconData _swipeActionIcon(SwipeAction action) => switch (action) {
   SwipeAction.edit => Icons.edit_rounded,
   SwipeAction.none => Icons.block_rounded,
 };
-
-String get _aboutObtainXWebsiteUrl => tr('aboutObtainXWebsiteUrl');
-String get _aboutObtainXPrivacyUrl => tr('aboutObtainXPrivacyUrl');
-String get _aboutObtainXTermsUrl => tr('aboutObtainXTermsUrl');
-String get _aboutRememberUrl => tr('aboutRememberUrl');
-String get _aboutFilePipeUrl => tr('aboutFilePipeUrl');
-const String _aboutAuthorUrl = 'https://bikram-agarwal.github.io/';
-const String _aboutWikiUrl = 'https://wiki.obtainium.imranr.dev/';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -3714,34 +3705,12 @@ class AboutSectionContent extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  _AboutImageTile(
-                    assetPath: 'assets/graphics/icon_small.png',
-                    borderRadius: 24,
-                    semanticLabel: tr('about'),
-                    fit: BoxFit.contain,
-                    backgroundColor: colorScheme.surfaceContainerHighest,
-                  ),
-                  const SizedBox(width: 14),
-                  _AboutImageTile(
-                    assetPath: 'assets/graphics/me_600.webp',
-                    borderRadius: 18,
-                    semanticLabel: tr('aboutAuthorProfile'),
-                    onTap: () => _openExternalUrl(_aboutAuthorUrl),
-                    onLongPress: () => _copyAboutUrl(_aboutAuthorUrl),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Text(
-                tr('aboutByline'),
-                textAlign: TextAlign.center,
-                style: textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
-                ),
+              _AboutImageTile(
+                assetPath: 'assets/graphics/icon_small.png',
+                borderRadius: 24,
+                semanticLabel: tr('about'),
+                fit: BoxFit.contain,
+                backgroundColor: colorScheme.surfaceContainerHighest,
               ),
               const SizedBox(height: 18),
               ConstrainedBox(
@@ -3752,78 +3721,8 @@ class AboutSectionContent extends StatelessWidget {
                     onPressed: () => _openExternalUrl(sp.sourceUrl),
                     onLongPress: () => _copyAboutUrl(sp.sourceUrl),
                     icon: _GitHubMarkIcon(color: colorScheme.onPrimary),
-                    label: Text(tr('aboutStarOnGithub')),
+                    label: Text(tr('aboutGithubSource')),
                   ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 360),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        style: _aboutSecondaryButtonStyle(colorScheme),
-                        onPressed: () => _openExternalUrl(_aboutWikiUrl),
-                        onLongPress: () => _copyAboutUrl(_aboutWikiUrl),
-                        icon: const Icon(Icons.open_in_new_rounded),
-                        label: Text(tr('aboutOpenWiki')),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        style: _aboutSecondaryButtonStyle(colorScheme),
-                        onPressed: () =>
-                            _shareAboutUrl(_aboutObtainXWebsiteUrl, 'ObtainX'),
-                        onLongPress: () =>
-                            _copyAboutUrl(_aboutObtainXWebsiteUrl),
-                        icon: const Icon(Icons.share_rounded),
-                        label: Text(tr('share')),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 22),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 360),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        tr('aboutOtherApps'),
-                        style: textTheme.labelLarge?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    _AboutAppPromo(
-                      colorScheme: colorScheme,
-                      assetPath: 'assets/graphics/logo_remember.png',
-                      accentColor: const Color(0xFF74B84A),
-                      name: tr('aboutRememberName'),
-                      tagline: tr('aboutRememberTagline'),
-                      url: _aboutRememberUrl,
-                      appId: tr('aboutRememberPackageId'),
-                    ),
-                    const SizedBox(height: 10),
-                    _AboutAppPromo(
-                      colorScheme: colorScheme,
-                      assetPath: 'assets/graphics/logo_filepipe.png',
-                      accentColor: const Color(0xFF5967D8),
-                      name: tr('aboutFilePipeName'),
-                      tagline: tr('aboutFilePipeTagline'),
-                      url: _aboutFilePipeUrl,
-                      appId: tr('aboutFilePipePackageId'),
-                    ),
-                    const SizedBox(height: 8),
-                    _AboutLegalLinks(colorScheme: colorScheme),
-                  ],
                 ),
               ),
             ],
@@ -3847,17 +3746,6 @@ class AboutSectionContent extends StatelessWidget {
       ],
     );
   }
-}
-
-ButtonStyle _aboutSecondaryButtonStyle(ColorScheme colorScheme) {
-  return FilledButton.styleFrom(
-    backgroundColor: Color.alphaBlend(
-      colorScheme.primary.withValues(alpha: 0.16),
-      colorScheme.surfaceContainerHighest,
-    ),
-    foregroundColor: colorScheme.primary,
-    side: BorderSide(color: colorScheme.primary.withValues(alpha: 0.36)),
-  );
 }
 
 class _GitHubMarkIcon extends StatelessWidget {
@@ -3936,8 +3824,6 @@ class _AboutImageTile extends StatelessWidget {
     required this.semanticLabel,
     this.backgroundColor,
     this.fit = BoxFit.cover,
-    this.onTap,
-    this.onLongPress,
   });
 
   final String assetPath;
@@ -3945,8 +3831,6 @@ class _AboutImageTile extends StatelessWidget {
   final String semanticLabel;
   final Color? backgroundColor;
   final BoxFit fit;
-  final VoidCallback? onTap;
-  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -3954,187 +3838,18 @@ class _AboutImageTile extends StatelessWidget {
       color: backgroundColor ?? Colors.transparent,
       borderRadius: BorderRadius.circular(borderRadius),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        child: Ink.image(
-          image: AssetImage(assetPath),
-          width: 84,
-          height: 84,
-          fit: fit,
-          child: Semantics(
-            label: semanticLabel,
-            image: true,
-            child: const SizedBox.expand(),
-          ),
+      child: Ink.image(
+        image: AssetImage(assetPath),
+        width: 84,
+        height: 84,
+        fit: fit,
+        child: Semantics(
+          label: semanticLabel,
+          image: true,
+          child: const SizedBox.expand(),
         ),
       ),
     );
-  }
-}
-
-class _AboutAppPromo extends StatelessWidget {
-  const _AboutAppPromo({
-    required this.colorScheme,
-    required this.assetPath,
-    required this.accentColor,
-    required this.name,
-    required this.tagline,
-    required this.url,
-    this.appId,
-  });
-
-  final ColorScheme colorScheme;
-  final String assetPath;
-  final Color accentColor;
-  final String name;
-  final String tagline;
-  final String url;
-  final String? appId;
-
-  @override
-  Widget build(BuildContext context) {
-    final TextTheme textTheme = Theme.of(context).textTheme;
-    final Color containerColor = Color.alphaBlend(
-      accentColor.withValues(alpha: 0.24),
-      colorScheme.surfaceContainerHighest,
-    );
-    final RoundedRectangleBorder shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
-      side: BorderSide(color: accentColor.withValues(alpha: 0.34)),
-    );
-    return Material(
-      color: containerColor,
-      shape: shape,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () =>
-            appId != null ? _openPromoApp(appId!, url) : _openExternalUrl(url),
-        onLongPress: () => _copyAboutUrl(url),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.asset(
-                  assetPath,
-                  width: 40,
-                  height: 40,
-                  fit: BoxFit.cover,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: colorScheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      tagline,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: accentColor.withValues(alpha: 0.86),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AboutLegalLinks extends StatelessWidget {
-  const _AboutLegalLinks({required this.colorScheme});
-
-  final ColorScheme colorScheme;
-
-  @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.center,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _AboutTextLink(
-              label: tr('aboutWebsite'),
-              url: _aboutObtainXWebsiteUrl,
-              colorScheme: colorScheme,
-            ),
-            _AboutLinkSeparator(colorScheme: colorScheme),
-            _AboutTextLink(
-              label: tr('aboutPrivacyPolicy'),
-              url: _aboutObtainXPrivacyUrl,
-              colorScheme: colorScheme,
-            ),
-            _AboutLinkSeparator(colorScheme: colorScheme),
-            _AboutTextLink(
-              label: tr('aboutTerms'),
-              url: _aboutObtainXTermsUrl,
-              colorScheme: colorScheme,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AboutTextLink extends StatelessWidget {
-  const _AboutTextLink({
-    required this.label,
-    required this.url,
-    required this.colorScheme,
-  });
-
-  final String label;
-  final String url;
-  final ColorScheme colorScheme;
-
-  @override
-  Widget build(BuildContext context) {
-    return TextButton(
-      onPressed: () => _openExternalUrl(url),
-      onLongPress: () => _copyAboutUrl(url),
-      style: TextButton.styleFrom(
-        foregroundColor: colorScheme.primary,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      ),
-      child: Text(label, maxLines: 1),
-    );
-  }
-}
-
-class _AboutLinkSeparator extends StatelessWidget {
-  const _AboutLinkSeparator({required this.colorScheme});
-
-  final ColorScheme colorScheme;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text('•', style: TextStyle(color: colorScheme.onSurfaceVariant));
   }
 }
 
@@ -4148,37 +3863,9 @@ Future<void> _openExternalUrl(String url) async {
   }
 }
 
-Future<void> _openPromoApp(String appId, String webUrl) async {
-  if (AppDistribution.fdroid) {
-    try {
-      final String deepLink = 'fdroid.app:$appId';
-      final bool launched = await launchUrlString(
-        deepLink,
-        mode: LaunchMode.externalNonBrowserApplication,
-      );
-      if (!launched) {
-        await _openExternalUrl(webUrl);
-      }
-    } catch (_) {
-      await _openExternalUrl(webUrl);
-    }
-  } else {
-    await _openExternalUrl(webUrl);
-  }
-}
-
 Future<void> _copyAboutUrl(String url) async {
   await Clipboard.setData(ClipboardData(text: url));
   showMessage(tr('aboutLinkCopied'));
-}
-
-Future<void> _shareAboutUrl(String url, String subject) async {
-  await SharePlus.instance.share(
-    ShareParams(
-      text: tr('aboutShareText', args: [url]),
-      subject: subject,
-    ),
-  );
 }
 
 void _openLogsSheet(BuildContext context) {

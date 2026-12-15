@@ -6145,7 +6145,7 @@ class AppsPageState extends State<AppsPage> {
         urls = urls.substring(0, urls.length - 1);
       }
       SharePlus.instance.share(
-        ShareParams(text: urls, subject: 'ObtainX - ${tr('appsString')}'),
+        ShareParams(text: urls, subject: 'Emulium - ${tr('appsString')}'),
       );
     }
 
@@ -6157,7 +6157,7 @@ class AppsPageState extends State<AppsPage> {
             'https://apps.obtainium.imranr.dev/redirect?r=${appConfigLink(a)}\n\n';
       }
       SharePlus.instance.share(
-        ShareParams(text: urls, subject: 'ObtainX - ${tr('appsString')}'),
+        ShareParams(text: urls, subject: 'Emulium - ${tr('appsString')}'),
       );
     }
 

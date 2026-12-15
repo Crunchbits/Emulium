@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:obtainium/pages/settings.dart';
+import 'package:obtainium/providers/settings_provider.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const TextStyle _headlineStyle = TextStyle(
   fontSize: 36,
@@ -156,5 +159,46 @@ void main() {
       ),
       36,
     );
+  });
+
+  testWidgets('AboutSectionContent shows only Emulium name, tagline, icon, and GitHub button', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final SettingsProvider sp = SettingsProvider();
+    sp.prefs = await SharedPreferences.getInstance();
+
+    expect(obtainiumId, 'com.crunchbits.emulium');
+    expect(obtainiumUrl, 'https://github.com/Crunchbits/Emulium');
+    expect(sp.sourceUrl, 'https://github.com/Crunchbits/Emulium');
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<SettingsProvider>.value(
+        value: sp,
+        child: MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (BuildContext context) => AboutSectionContent(
+                colorScheme: Theme.of(context).colorScheme,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Emulium v'), findsOneWidget);
+    expect(
+      find.text('Fork of ObtainX made for Android Handhelds'),
+      findsOneWidget,
+    );
+    expect(find.text('GitHub Source'), findsOneWidget);
+    expect(find.byType(FilledButton), findsOneWidget);
+    expect(find.text('Open wiki'), findsNothing);
+    expect(find.text('Share'), findsNothing);
+    expect(find.text('Remember'), findsNothing);
+    expect(find.text('FilePipe'), findsNothing);
+    expect(find.text('Privacy policy'), findsNothing);
   });
 }

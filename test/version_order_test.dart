@@ -683,16 +683,19 @@ void main() {
       });
 
       requested.clear();
-      await getInstalledInfo('dev.bikram.obtainx');
-      expect(requested, const ['dev.bikram.obtainx']);
+      await getInstalledInfo('com.crunchbits.emulium');
+      expect(requested, const ['com.crunchbits.emulium']);
 
       requested.clear();
-      await getInstalledInfo('dev.bikram.obtainx', includeOwnDebugBuild: true);
+      await getInstalledInfo(
+        'com.crunchbits.emulium',
+        includeOwnDebugBuild: true,
+      );
       expect(
         requested,
         kDebugMode
-            ? const ['dev.bikram.obtainx.debug', 'dev.bikram.obtainx']
-            : const ['dev.bikram.obtainx'],
+            ? const ['com.crunchbits.emulium.debug', 'com.crunchbits.emulium']
+            : const ['com.crunchbits.emulium'],
       );
     },
     skip:
@@ -1142,7 +1145,7 @@ void main() {
     expect(feedUserAgent, startsWith('ObtainX/'));
     expect(
       feedUserAgent,
-      endsWith(' (+https://github.com/bikram-agarwal/ObtainX)'),
+      endsWith(' (+https://github.com/Crunchbits/Emulium)'),
     );
     expect(feedUserAgent, isNot(startsWith('ObtainX/ ')));
     expect(feedUserAgent, isNot(contains('APKUpdater')));
