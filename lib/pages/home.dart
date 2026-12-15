@@ -995,7 +995,10 @@ class HomePageState extends State<HomePage> {
             leadingFab = Stack(
               clipBehavior: Clip.none,
               children: [
-                fabButton,
+                TvFocusRing(
+                  borderRadius: BorderRadius.circular(14),
+                  child: fabButton,
+                ),
                 if (state.pageUpdateCount > 0)
                   Positioned(
                     left: -4,
@@ -1012,35 +1015,41 @@ class HomePageState extends State<HomePage> {
 
           // 2. Right side FAB: View Options FAB or Selection Actions FAB
           if (state.isSelectionActive) {
-            trailingFab = FloatingActionButton.small(
-              heroTag: 'home_actions_fab',
-              backgroundColor: scheme.primary,
-              foregroundColor: scheme.onPrimary,
-              onPressed: () {
-                hapticSelection();
-                state.openSelectionActionsSheet();
-              },
-              tooltip: null,
-              child: Icon(
-                Icons.checklist,
-                size: 20,
-                semanticLabel: plural('action', 2),
+            trailingFab = TvFocusRing(
+              borderRadius: BorderRadius.circular(14),
+              child: FloatingActionButton.small(
+                heroTag: 'home_actions_fab',
+                backgroundColor: scheme.primary,
+                foregroundColor: scheme.onPrimary,
+                onPressed: () {
+                  hapticSelection();
+                  state.openSelectionActionsSheet();
+                },
+                tooltip: null,
+                child: Icon(
+                  Icons.checklist,
+                  size: 20,
+                  semanticLabel: plural('action', 2),
+                ),
               ),
             );
           } else {
-            trailingFab = FloatingActionButton.small(
-              heroTag: 'home_view_options_fab',
-              backgroundColor: scheme.surfaceContainerHighest,
-              foregroundColor: scheme.onSurfaceVariant,
-              onPressed: () {
-                hapticSelection();
-                state.openViewOptionsSheet();
-              },
-              tooltip: null,
-              child: Icon(
-                Icons.tune,
-                size: 20,
-                semanticLabel: tr('appsViewOptions'),
+            trailingFab = TvFocusRing(
+              borderRadius: BorderRadius.circular(14),
+              child: FloatingActionButton.small(
+                heroTag: 'home_view_options_fab',
+                backgroundColor: scheme.surfaceContainerHighest,
+                foregroundColor: scheme.onSurfaceVariant,
+                onPressed: () {
+                  hapticSelection();
+                  state.openViewOptionsSheet();
+                },
+                tooltip: null,
+                child: Icon(
+                  Icons.tune,
+                  size: 20,
+                  semanticLabel: tr('appsViewOptions'),
+                ),
               ),
             );
           }
@@ -1233,6 +1242,8 @@ class HomePageState extends State<HomePage> {
     if (!mounted) {
       return;
     }
+    final bool keepControllerFocus =
+        ControllerNavigation.focusHighlightActive.value;
     FocusManager.instance.primaryFocus?.unfocus();
 
     pageSwitchRequestId += 1;
@@ -1258,6 +1269,9 @@ class HomePageState extends State<HomePage> {
         }
         selectedIndexHistory.add(index);
       });
+    }
+    if (keepControllerFocus) {
+      ControllerNavigation.scheduleFocusRecovery();
     }
   }
 
@@ -1414,7 +1428,10 @@ class HomePageState extends State<HomePage> {
                     .entries
                     .map(
                       (entry) => NavigationRailDestination(
-                        icon: navIcon(entry),
+                        icon: TvFocusRing(
+                          borderRadius: BorderRadius.circular(16),
+                          child: navIcon(entry),
+                        ),
                         label: Text(entry.value.title),
                       ),
                     )

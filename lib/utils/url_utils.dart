@@ -2,6 +2,17 @@ import 'package:obtainium/custom_errors.dart';
 
 /// Ensures the URL is well-formed and starts with HTTPS.
 String preStandardizeUrl(String url) {
+  url = url.trim();
+  if (url.toLowerCase().startsWith('market://')) {
+    final Uri? marketUri = Uri.tryParse(url);
+    final String? pkgId = marketUri?.queryParameters['id']?.trim();
+    if (marketUri != null &&
+        marketUri.host.toLowerCase() == 'details' &&
+        pkgId != null &&
+        pkgId.isNotEmpty) {
+      url = 'https://play.google.com/store/apps/details?id=$pkgId';
+    }
+  }
   final firstDotIndex = url.indexOf('.');
   if (!(firstDotIndex >= 0 && firstDotIndex != url.length - 1) &&
       !url.contains('[')) {

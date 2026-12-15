@@ -1000,11 +1000,21 @@ class _AppListItem extends StatelessWidget {
         screenSize.shortestSide < kTabletShortestSideBreakpoint;
 
     final showChangesFn = getChangeLogFn(context, app.app);
+    final bool isWebLink = isWebLinkApp(app.app);
+    final bool isGooglePlay = isGooglePlayApp(app.app);
     final installed = app.app.installedVersion;
-    final skipActive = isSkipActiveForCurrentLatest(app.app);
-    final hasUpdate = installed != null && appHasActionableUpdate(app.app);
+    final skipActive =
+        !isWebLink && !isGooglePlay && isSkipActiveForCurrentLatest(app.app);
+    final hasUpdate =
+        !isWebLink &&
+        !isGooglePlay &&
+        installed != null &&
+        appHasActionableUpdate(app.app);
     final hasUncertainUpdate =
-        installed != null && versionOrderUncertainUpdate(app.app);
+        !isWebLink &&
+        !isGooglePlay &&
+        installed != null &&
+        versionOrderUncertainUpdate(app.app);
     final settingsProvider = context.read<SettingsProvider>();
     final source = SourceProvider().getSourceTemplate(
       app.app.url,
@@ -1124,7 +1134,8 @@ class _AppListItem extends StatelessWidget {
         (!skipActive && hasUpdate) ||
         (!skipActive && !hasUpdate && hasUncertainUpdate);
 
-    final bool showVersionColumn = !hideVersionAndChangelog && showVersionBadge;
+    final bool showVersionColumn =
+        !isWebLink && !hideVersionAndChangelog && showVersionBadge;
 
     final Widget? trailingRow = (!showVersionColumn && !hasTrailingWidgets)
         ? null
@@ -1734,6 +1745,8 @@ class _SwipeableListItem extends StatefulWidget {
     required this.leftAction,
     required this.child,
     this.appsListHeroFolderId,
+    this.isWebLink = false,
+    this.isGooglePlay = false,
   });
 
   final String appId;
@@ -1744,6 +1757,8 @@ class _SwipeableListItem extends StatefulWidget {
   final bool hasSourcePage;
   final bool areDownloadsRunning;
   final bool keepAlive;
+  final bool isWebLink;
+  final bool isGooglePlay;
   final SwipeAction rightAction;
   final SwipeAction leftAction;
   final Widget child;
@@ -1819,10 +1834,19 @@ class _SwipeableListItemState extends State<_SwipeableListItem>
   ) {
     switch (action) {
       case SwipeAction.update:
+        if (widget.isWebLink || widget.isGooglePlay) {
+          return false;
+        }
         return (widget.hasUpdate || !widget.isInstalled) &&
             canStartUpdate &&
             !isAwaitingThirdPartyInstall;
       case SwipeAction.open:
+        if (widget.isWebLink) {
+          return widget.hasSourcePage;
+        }
+        if (widget.isGooglePlay) {
+          return widget.isInstalled || widget.hasSourcePage;
+        }
         return widget.isInstalled;
       case SwipeAction.openAppSource:
         return widget.hasSourcePage;
@@ -1843,6 +1867,11 @@ class _SwipeableListItemState extends State<_SwipeableListItem>
         return widget.isInstalled ? tr('update') : tr('install');
       case SwipeAction.pin:
         return widget.isPinned ? tr('unpin') : tr('pin');
+      case SwipeAction.open:
+        if (widget.isWebLink || (widget.isGooglePlay && !widget.isInstalled)) {
+          return tr('viewLink');
+        }
+        return tr('swipeAction_${action.name}');
       case SwipeAction.openAppSource:
         return compact ? tr('source') : tr('swipeAction_openAppSource');
       default:
@@ -1882,6 +1911,9 @@ class _SwipeableListItemState extends State<_SwipeableListItem>
     final app = provider.apps[widget.appId]?.app;
     switch (action) {
       case SwipeAction.update:
+        if (app != null && (isWebLinkApp(app) || isGooglePlayApp(app))) {
+          break;
+        }
         final isTrackOnly = app?.additionalSettings['trackOnly'] == true;
         if (isTrackOnly && app != null) {
           unawaited(
@@ -1971,9 +2003,27 @@ class _SwipeableListItemState extends State<_SwipeableListItem>
           }
         }
       case SwipeAction.open:
-        final String? packageId = app?.id;
-        if (packageId != null) {
-          unawaited(packageManager.openApp(packageId));
+        if (app != null && isWebLinkApp(app)) {
+          final String url = app.url.trim();
+          if (url.isNotEmpty) {
+            unawaited(
+              launchUrlString(url, mode: LaunchMode.externalApplication),
+            );
+          }
+        } else if (app != null &&
+            isGooglePlayApp(app) &&
+            app.installedVersion == null) {
+          final String url = app.url.trim();
+          if (url.isNotEmpty) {
+            unawaited(
+              launchUrlString(url, mode: LaunchMode.externalApplication),
+            );
+          }
+        } else {
+          final String? packageId = app?.id;
+          if (packageId != null) {
+            unawaited(packageManager.openApp(packageId));
+          }
         }
       case SwipeAction.openAppSource:
         final String? sourceUrl = app?.url.trim();
@@ -3733,6 +3783,9 @@ class AppsPageState extends State<AppsPage> {
       scrollController.jumpTo(0);
     }
     _notifyHomeFabChromeIfChanged(force: true);
+    if (ControllerNavigation.focusHighlightActive.value) {
+      ControllerNavigation.scheduleFocusRecovery();
+    }
   }
 
   String _homeTabLabel(SettingsProvider sp) {
@@ -3871,6 +3924,29 @@ class AppsPageState extends State<AppsPage> {
     final AppsProvider appsProvider = context.read<AppsProvider>();
     final AppInMemory? appInMem = appsProvider.apps[targetKey];
     if (appInMem == null) return false;
+    if (isWebLinkApp(appInMem.app)) {
+      final String targetUrl = appInMem.app.url.trim();
+      if (targetUrl.isEmpty) return false;
+      hapticSelection();
+      unawaited(
+        launchUrlString(targetUrl, mode: LaunchMode.externalApplication),
+      );
+      return true;
+    }
+    if (isGooglePlayApp(appInMem.app)) {
+      if (appInMem.app.installedVersion != null) {
+        hapticSelection();
+        unawaited(packageManager.openApp(appInMem.app.id));
+        return true;
+      }
+      final String targetUrl = appInMem.app.url.trim();
+      if (targetUrl.isEmpty) return false;
+      hapticSelection();
+      unawaited(
+        launchUrlString(targetUrl, mode: LaunchMode.externalApplication),
+      );
+      return true;
+    }
     if (appInMem.app.installedVersion != null) {
       hapticSelection();
       unawaited(packageManager.openApp(appInMem.app.id));
@@ -5266,8 +5342,16 @@ class AppsPageState extends State<AppsPage> {
       for (final AppInMemory listed in listedApps) listed.listingKey,
     };
 
-    List<String> filterListedMassObtainIds(Iterable<String> ids) =>
-        ids.where((id) => listedAppIdSet.contains(id)).toList();
+    List<String> filterListedMassObtainIds(Iterable<String> ids) => ids.where((
+      id,
+    ) {
+      if (!listedAppIdSet.contains(id)) return false;
+      final App? app = appsProvider.apps[id]?.app;
+      if (app != null && (isWebLinkApp(app) || isGooglePlayApp(app))) {
+        return false;
+      }
+      return true;
+    }).toList();
 
     // Mass-obtain / bulk sheet: listed pending updates (not gated on a
     // separate Updates group — default [groupUpdatesSeparately] is false).
@@ -5909,6 +5993,8 @@ class AppsPageState extends State<AppsPage> {
         hasSourcePage: listingHasSourcePage(app),
         areDownloadsRunning: downloadsRunning,
         keepAlive: false,
+        isWebLink: isWebLinkApp(app.app),
+        isGooglePlay: isGooglePlayApp(app.app),
         rightAction: settingsProvider.rightSwipeAction,
         leftAction: settingsProvider.leftSwipeAction,
         appsListHeroFolderId: widget.folderId,
@@ -7821,23 +7907,27 @@ class AppsPageState extends State<AppsPage> {
                                             if (!useFolderTabs &&
                                                 onDemandOnlyAppCount > 0)
                                               const SizedBox(height: 8),
-                                            FilledButton.tonalIcon(
-                                              onPressed: () {
-                                                Navigator.push(
-                                                  context,
-                                                  slideUpPageRoute(
-                                                    (_) =>
-                                                        const UpdateHealthPage(),
-                                                  ),
-                                                );
-                                              },
-                                              icon: const Icon(
-                                                Icons.warning_amber_rounded,
-                                              ),
-                                              label: Text(
-                                                '${tr('updateHealth')} '
-                                                '($updateHealthFlaggedCount)',
-                                                textAlign: TextAlign.center,
+                                            TvFocusRing(
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                              child: FilledButton.tonalIcon(
+                                                onPressed: () {
+                                                  Navigator.push(
+                                                    context,
+                                                    slideUpPageRoute(
+                                                      (_) =>
+                                                          const UpdateHealthPage(),
+                                                    ),
+                                                  );
+                                                },
+                                                icon: const Icon(
+                                                  Icons.warning_amber_rounded,
+                                                ),
+                                                label: Text(
+                                                  '${tr('updateHealth')} '
+                                                  '($updateHealthFlaggedCount)',
+                                                  textAlign: TextAlign.center,
+                                                ),
                                               ),
                                             ),
                                           ],

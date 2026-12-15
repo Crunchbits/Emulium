@@ -12,7 +12,8 @@ import 'package:obtainium/components/category_icon_picker.dart';
 import 'package:obtainium/components/custom_app_bar.dart';
 import 'package:obtainium/components/generated_form_renderer.dart';
 import 'package:obtainium/components/rippling_wavy_progress/linear.dart';
-import 'package:obtainium/components/ui_widgets.dart' show showConfirmDialog;
+import 'package:obtainium/components/ui_widgets.dart'
+    show TvFocusRing, showConfirmDialog;
 import 'package:obtainium/components/version_regex_assist_dialog.dart';
 import 'package:obtainium/custom_errors.dart';
 import 'package:obtainium/main.dart';
@@ -306,6 +307,9 @@ class AddAppPageState extends State<AddAppPage> {
   late final FocusNode _urlFieldFocusNode;
   late final TextEditingController _notesController;
   String? _badgeIconId;
+  bool _addAsWebLink = false;
+  bool _webLinkAutoPrefilledNote = false;
+  bool _webLinkAutoPrefilledBadge = false;
   late final FocusNode _notesFocusNode;
   _AddAppLauncherDestination _selectedLauncherDestination =
       _AddAppLauncherDestination.addByUrl;
@@ -761,6 +765,44 @@ class AddAppPageState extends State<AddAppPage> {
     }
   }
 
+  void _syncWebLinkDefaults() {
+    final bool isWebLinkMode = pickedSourceOverride == 'WebLink';
+    _addAsWebLink = isWebLinkMode;
+    if (isWebLinkMode) {
+      if (_notesController.text.trim().isEmpty) {
+        _notesController.text = kWebLinkDefaultNote;
+        _webLinkAutoPrefilledNote = true;
+      }
+      if (_badgeIconId == null || _badgeIconId!.isEmpty) {
+        _badgeIconId = kWebLinkDefaultBadgeIcon;
+        _webLinkAutoPrefilledBadge = true;
+      }
+    } else {
+      if (_webLinkAutoPrefilledNote &&
+          _notesController.text.trim() == kWebLinkDefaultNote) {
+        _notesController.clear();
+      }
+      _webLinkAutoPrefilledNote = false;
+      if (_webLinkAutoPrefilledBadge &&
+          _badgeIconId == kWebLinkDefaultBadgeIcon) {
+        _badgeIconId = null;
+      }
+      _webLinkAutoPrefilledBadge = false;
+    }
+  }
+
+  void _setWebLinkMode(bool enabled) {
+    setState(() {
+      if (enabled) {
+        pickedSourceOverride = 'WebLink';
+      } else if (pickedSourceOverride == 'WebLink') {
+        pickedSourceOverride = null;
+      }
+      _syncWebLinkDefaults();
+    });
+    changeUserInput(userInput, _isUrlInputValid(userInput), false);
+  }
+
   void _resetUrlModeInput() {
     userInput = '';
     pickedSourceOverride = null;
@@ -774,6 +816,9 @@ class AddAppPageState extends State<AddAppPage> {
     _urlFieldController.clear();
     _notesController.clear();
     _badgeIconId = null;
+    _addAsWebLink = false;
+    _webLinkAutoPrefilledNote = false;
+    _webLinkAutoPrefilledBadge = false;
   }
 
   void _resetAllInputStates() {
@@ -1564,6 +1609,9 @@ class AddAppPageState extends State<AddAppPage> {
       bool userPickedTrackOnly, {
       bool ignoreHideSetting = false,
     }) async {
+      if (pickedSource is GooglePlay || pickedSource is WebLink) {
+        return true;
+      }
       final useTrackOnly =
           userPickedTrackOnly || pickedSource!.enforceTrackOnly;
       if (useTrackOnly &&
@@ -1703,6 +1751,7 @@ class AddAppPageState extends State<AddAppPage> {
           final trackOnly =
               pickedSource!.enforceTrackOnly || userPickedTrackOnly;
           bool addedWithoutCheck = false;
+          bool savedViaWebLinkFallback = false;
           try {
             app = await sourceProvider.getApp(
               pickedSource!,
@@ -1713,46 +1762,87 @@ class AddAppPageState extends State<AddAppPage> {
               inferAppIdIfOptional: inferAppIdIfOptional,
             );
           } catch (e) {
-            // "Add anyway" (upstream #3345, D10), opt-in: only for a failure
-            // nobody expected (no connection, a source bug). An answer from
-            // the source, such as no matching release or a release too new
-            // for the minimum age, is shown as it is.
-            final bool unexpected =
-                (e is! ObtainiumError || e.unexpected) &&
-                e is! MinUpdateAgeError;
-            if (!unexpected ||
-                !settingsProvider.allowAddingAppsWithoutCheck ||
-                !context.mounted) {
-              rethrow;
-            }
-            final bool addAnyway = await showConfirmDialog(
-              context,
-              title: tr('addWithoutCheckQuestion'),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(tr('addWithoutCheckExplanation')),
-                    const SizedBox(height: 8),
-                    Text('$e'),
-                  ],
+            if (pickedSource is! WebLink &&
+                pickedSource is! GooglePlay &&
+                (e is NoAPKError || e is NoReleasesError) &&
+                context.mounted) {
+              final bool saveAsWebLink = await showConfirmDialog(
+                context,
+                title: tr('saveAsWebLink'),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('$e'),
+                      const SizedBox(height: 8),
+                      Text(tr('webLinkModeHint')),
+                    ],
+                  ),
                 ),
-              ),
-              confirmText: tr('addAnyway'),
-              cancelText: tr('cancel'),
-            );
-            if (!addAnyway || !context.mounted) {
-              throw ObtainiumError(tr('cancelled'));
+                confirmText: tr('saveAsWebLink'),
+                cancelText: tr('cancel'),
+              );
+              if (saveAsWebLink && context.mounted) {
+                final WebLink webLinkSource = WebLink();
+                final Map<String, dynamic> webLinkSettings =
+                    getDefaultValuesFromFormItems(
+                      webLinkSource.combinedAppSpecificSettingFormItems,
+                    );
+                app = await sourceProvider.getApp(
+                  webLinkSource,
+                  userInput.trim(),
+                  webLinkSettings,
+                  trackOnlyOverride: true,
+                  sourceIsOverriden: true,
+                  inferAppIdIfOptional: false,
+                );
+                savedViaWebLinkFallback = true;
+              } else {
+                rethrow;
+              }
+            } else {
+              // "Add anyway" (upstream #3345, D10), opt-in: only for a failure
+              // nobody expected (no connection, a source bug). An answer from
+              // the source, such as no matching release or a release too new
+              // for the minimum age, is shown as it is.
+              final bool unexpected =
+                  (e is! ObtainiumError || e.unexpected) &&
+                  e is! MinUpdateAgeError;
+              if (!unexpected ||
+                  !settingsProvider.allowAddingAppsWithoutCheck ||
+                  !context.mounted) {
+                rethrow;
+              }
+              final bool addAnyway = await showConfirmDialog(
+                context,
+                title: tr('addWithoutCheckQuestion'),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(tr('addWithoutCheckExplanation')),
+                      const SizedBox(height: 8),
+                      Text('$e'),
+                    ],
+                  ),
+                ),
+                confirmText: tr('addAnyway'),
+                cancelText: tr('cancel'),
+              );
+              if (!addAnyway || !context.mounted) {
+                throw ObtainiumError(tr('cancelled'));
+              }
+              app = sourceProvider.buildPlaceholderApp(
+                pickedSource!,
+                userInput.trim(),
+                additionalSettings,
+                trackOnlyOverride: trackOnly,
+                sourceIsOverriden: pickedSourceOverride != null,
+              );
+              addedWithoutCheck = true;
             }
-            app = sourceProvider.buildPlaceholderApp(
-              pickedSource!,
-              userInput.trim(),
-              additionalSettings,
-              trackOnlyOverride: trackOnly,
-              sourceIsOverriden: pickedSourceOverride != null,
-            );
-            addedWithoutCheck = true;
           }
           // Only download the APK here if you need to for the package ID. Not
           // for an app added without a check: it has no APK yet, and its first
@@ -1802,14 +1892,30 @@ class AddAppPageState extends State<AddAppPage> {
           final String notesText = _notesController.text.trim();
           final Map<String, dynamic> finalAdditionalSettings =
               Map<String, dynamic>.from(app.additionalSettings);
+          final bool isWebLinkResult =
+              savedViaWebLinkFallback || isWebLinkApp(app);
           if (notesText.isEmpty) {
-            finalAdditionalSettings.remove('about');
+            if (savedViaWebLinkFallback) {
+              finalAdditionalSettings['about'] = kWebLinkDefaultNote;
+            } else {
+              finalAdditionalSettings.remove('about');
+              if (isWebLinkResult) {
+                finalAdditionalSettings['webLinkNoteCustomized'] = true;
+              }
+            }
           } else {
             finalAdditionalSettings['about'] = notesText;
           }
           final String? badgeIcon = _badgeIconId?.trim();
           if (badgeIcon == null || badgeIcon.isEmpty) {
-            finalAdditionalSettings.remove('badgeIcon');
+            if (savedViaWebLinkFallback) {
+              finalAdditionalSettings['badgeIcon'] = kWebLinkDefaultBadgeIcon;
+            } else {
+              finalAdditionalSettings.remove('badgeIcon');
+              if (isWebLinkResult) {
+                finalAdditionalSettings['webLinkBadgeCustomized'] = true;
+              }
+            }
           } else {
             finalAdditionalSettings['badgeIcon'] = badgeIcon;
           }
@@ -2261,6 +2367,7 @@ class AddAppPageState extends State<AddAppPage> {
                             values['overrideSource'] == '')
                         ? null
                         : values['overrideSource'];
+                    _syncWebLinkDefaults();
                   }
 
                   if (!isBuilding) {
@@ -3196,7 +3303,30 @@ class AddAppPageState extends State<AddAppPage> {
                                 unawaited(addApp());
                               },
                             ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 10),
+                            Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: TvFocusRing(
+                                borderRadius: BorderRadius.circular(12),
+                                child: FilterChip(
+                                  key: const ValueKey<String>(
+                                    'add_as_web_link_chip',
+                                  ),
+                                  avatar: const Icon(
+                                    Icons.link_rounded,
+                                    size: 18,
+                                  ),
+                                  label: Text(tr('addAsWebLink')),
+                                  tooltip: tr('webLinkModeHint'),
+                                  selected: _addAsWebLink,
+                                  onSelected: (bool selected) {
+                                    hapticSelection();
+                                    _setWebLinkMode(selected);
+                                  },
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
                             if (pickedSource != null)
                               getHTMLSourceOverrideDropdown(),
                             if (pickedSource != null)

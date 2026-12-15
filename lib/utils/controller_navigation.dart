@@ -253,6 +253,78 @@ class ControllerNavigation {
     return false;
   }
 
+  static GlobalKey<NavigatorState>? _registeredNavigatorKey;
+
+  static bool isValidVisibleFocusNode(FocusNode? node) {
+    if (node == null || node is FocusScopeNode) return false;
+    if (!node.canRequestFocus || node.skipTraversal) return false;
+    final BuildContext? ctx = node.context;
+    if (ctx == null || !ctx.mounted) return false;
+    final RenderObject? ro = ctx.findRenderObject();
+    if (ro is! RenderBox || !ro.attached || !ro.hasSize) return false;
+    if (ro.size.isEmpty) return false;
+    return true;
+  }
+
+  /// Finds and focuses the first visible, focusable leaf control inside the
+  /// active route or modal scope when focus has been lost or stranded on a
+  /// bare [FocusScopeNode].
+  static bool recoverFocusInActiveRoute([
+    GlobalKey<NavigatorState>? navigatorKey,
+  ]) {
+    final GlobalKey<NavigatorState>? key =
+        navigatorKey ?? _registeredNavigatorKey;
+    final BuildContext? navCtx = key?.currentContext;
+    if (navCtx == null || !navCtx.mounted) return false;
+    final FocusScopeNode rootScope = FocusScope.of(navCtx);
+    FocusScopeNode targetScope = rootScope;
+    final FocusScopeNode? enclosingScope =
+        FocusManager.instance.primaryFocus?.enclosingScope;
+    if (enclosingScope != null &&
+        enclosingScope.context != null &&
+        enclosingScope.context!.mounted) {
+      targetScope = enclosingScope;
+    }
+
+    FocusNode? firstValidInScope(FocusScopeNode scope) {
+      final FocusNode? policyFirst = ReadingOrderTraversalPolicy()
+          .findFirstFocus(scope, ignoreCurrentFocus: true);
+      if (isValidVisibleFocusNode(policyFirst)) {
+        return policyFirst;
+      }
+      for (final FocusNode node in scope.traversalDescendants) {
+        if (isValidVisibleFocusNode(node)) {
+          return node;
+        }
+      }
+      return null;
+    }
+
+    final FocusNode? candidate =
+        firstValidInScope(targetScope) ??
+        (identical(targetScope, rootScope)
+            ? null
+            : firstValidInScope(rootScope));
+    if (candidate != null) {
+      candidate.requestFocus();
+      return true;
+    }
+    return false;
+  }
+
+  /// Schedules focus recovery after the current frame when controller mode is
+  /// active and focus has become lost (e.g. after switching tabs/folders or
+  /// unmounting a focused list item).
+  static void scheduleFocusRecovery([GlobalKey<NavigatorState>? navigatorKey]) {
+    if (!focusHighlightActive.value) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!focusHighlightActive.value) return;
+      if (!isValidVisibleFocusNode(FocusManager.instance.primaryFocus)) {
+        recoverFocusInActiveRoute(navigatorKey);
+      }
+    });
+  }
+
   static bool isControllerOrDirectionalKey(LogicalKeyboardKey key) {
     return key == LogicalKeyboardKey.arrowUp ||
         key == LogicalKeyboardKey.arrowDown ||
@@ -328,17 +400,45 @@ class _ControllerStartIntent extends Intent {
 }
 
 class _ControllerNavigationHostState extends State<ControllerNavigationHost> {
+  bool _recoveryScheduled = false;
+
   @override
   void initState() {
     super.initState();
+    ControllerNavigation._registeredNavigatorKey = widget.navigatorKey;
     ControllerNavigation.ensurePlatformChannelBound();
     HardwareKeyboard.instance.addHandler(_handleHardwareKey);
+    FocusManager.instance.addListener(_handlePrimaryFocusChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant ControllerNavigationHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    ControllerNavigation._registeredNavigatorKey = widget.navigatorKey;
   }
 
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_handlePrimaryFocusChanged);
     HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
     super.dispose();
+  }
+
+  void _handlePrimaryFocusChanged() {
+    if (!mounted || !ControllerNavigation.focusHighlightActive.value) return;
+    final FocusNode? primary = FocusManager.instance.primaryFocus;
+    if (ControllerNavigation.isValidVisibleFocusNode(primary)) return;
+    if (_recoveryScheduled) return;
+    _recoveryScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _recoveryScheduled = false;
+      if (!mounted || !ControllerNavigation.focusHighlightActive.value) return;
+      if (!ControllerNavigation.isValidVisibleFocusNode(
+        FocusManager.instance.primaryFocus,
+      )) {
+        ControllerNavigation.recoverFocusInActiveRoute(widget.navigatorKey);
+      }
+    });
   }
 
   bool _isEditableTextFocused() {
@@ -348,14 +448,6 @@ class _ControllerNavigationHostState extends State<ControllerNavigationHost> {
     return ctx.findAncestorWidgetOfExactType<EditableText>() != null;
   }
 
-  bool _focusFirstAvailableInActiveRoute() {
-    final BuildContext? navCtx = widget.navigatorKey.currentContext;
-    if (navCtx == null) return false;
-    final FocusScopeNode scope = FocusScope.of(navCtx);
-    return scope.focusInDirection(TraversalDirection.down) ||
-        scope.nextFocus();
-  }
-
   bool _handleHardwareKey(KeyEvent event) {
     if (!mounted) return false;
     final LogicalKeyboardKey key = event.logicalKey;
@@ -363,18 +455,20 @@ class _ControllerNavigationHostState extends State<ControllerNavigationHost> {
       ControllerNavigation.activateFocusHighlight();
     }
 
-    if (event is! KeyDownEvent) return false;
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
 
-    // If the user presses a D-pad arrow while nothing is focused yet, focus
-    // the first focusable item so directional navigation starts immediately.
+    // If the user presses a D-pad arrow or left joystick while nothing valid
+    // is focused (or focus fell onto a bare FocusScopeNode / unmounted node),
+    // immediately recover focus onto the first visible control.
     if (key == LogicalKeyboardKey.arrowUp ||
         key == LogicalKeyboardKey.arrowDown ||
         key == LogicalKeyboardKey.arrowLeft ||
         key == LogicalKeyboardKey.arrowRight) {
       final FocusNode? primary = FocusManager.instance.primaryFocus;
-      if (primary == null || primary is FocusScopeNode) {
-        _focusFirstAvailableInActiveRoute();
-        return true;
+      if (!ControllerNavigation.isValidVisibleFocusNode(primary)) {
+        return ControllerNavigation.recoverFocusInActiveRoute(
+          widget.navigatorKey,
+        );
       }
     }
     return false;

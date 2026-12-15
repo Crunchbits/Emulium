@@ -28,6 +28,7 @@ import 'package:obtainium/app_sources/gitcode.dart';
 import 'package:obtainium/app_sources/github.dart';
 import 'package:obtainium/app_sources/githubstars.dart';
 import 'package:obtainium/app_sources/gitlab.dart';
+import 'package:obtainium/app_sources/googleplay.dart';
 import 'package:obtainium/app_sources/html.dart';
 import 'package:obtainium/app_sources/huaweiappgallery.dart';
 import 'package:obtainium/app_sources/itchio.dart';
@@ -44,6 +45,7 @@ import 'package:obtainium/app_sources/telegramapp.dart';
 import 'package:obtainium/app_sources/tencent.dart';
 import 'package:obtainium/app_sources/uptodown.dart';
 import 'package:obtainium/app_sources/vivoappstore.dart';
+import 'package:obtainium/app_sources/weblink.dart';
 import 'package:obtainium/components/generated_form_model.dart';
 import 'package:obtainium/custom_errors.dart';
 import 'package:obtainium/models/app.dart';
@@ -57,6 +59,20 @@ import 'package:obtainium/version/version_detection_mode.dart';
 import 'package:obtainium/version/version_strings.dart';
 
 export 'package:obtainium/app_sources/app_source.dart';
+export 'package:obtainium/app_sources/googleplay.dart'
+    show
+        GooglePlay,
+        kPlayStoreVariesWithDevice,
+        isPlayStoreVariesWithDeviceVersion,
+        isGooglePlayUrl,
+        isGooglePlayApp,
+        extractGooglePlayPackageId;
+export 'package:obtainium/app_sources/weblink.dart'
+    show
+        WebLink,
+        kWebLinkDefaultNote,
+        kWebLinkDefaultBadgeIcon,
+        isWebLinkApp;
 export 'package:obtainium/models/app.dart';
 export 'package:obtainium/models/typed_settings.dart';
 export 'package:obtainium/services/apk_filter_service.dart';
@@ -198,6 +214,7 @@ class SourceProvider {
     () => Gitee(), // "Gitee"
     () => GitHub(),
     () => GitLab(),
+    () => GooglePlay(), // "Google Play"
     () => HuaweiAppGallery(), // "Huawei AppGallery"
     () => ItchIO(), // "itch.io"
     () => IzzyOnDroid(),
@@ -213,6 +230,7 @@ class SourceProvider {
     () => Tencent(), // "Tencent App Store"
     () => Uptodown(),
     () => VivoAppStore(), // "vivo App Store (CN)"
+    () => WebLink(), // "Web Link" (manual/override only; neverAutoSelect)
     () => DirectAPKLink(), // "Direct APK link"
     () => HTML(), // Must be the last entry - HTML is the catch-all fallback.
   ];

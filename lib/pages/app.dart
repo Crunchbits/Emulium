@@ -1251,6 +1251,29 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
     final AppsProvider appsProvider = context.read<AppsProvider>();
     final AppInMemory? appData = appsProvider.apps[widget.appId];
     if (appData == null) return false;
+    if (isWebLinkApp(appData.app)) {
+      final String targetUrl = appData.app.url.trim();
+      if (targetUrl.isEmpty) return false;
+      hapticSelection();
+      unawaited(
+        launchUrlString(targetUrl, mode: LaunchMode.externalApplication),
+      );
+      return true;
+    }
+    if (isGooglePlayApp(appData.app)) {
+      if (appData.app.installedVersion != null) {
+        hapticSelection();
+        unawaited(packageManager.openApp(appData.app.id));
+        return true;
+      }
+      final String targetUrl = appData.app.url.trim();
+      if (targetUrl.isEmpty) return false;
+      hapticSelection();
+      unawaited(
+        launchUrlString(targetUrl, mode: LaunchMode.externalApplication),
+      );
+      return true;
+    }
     if (appData.app.installedVersion != null) {
       hapticSelection();
       unawaited(packageManager.openApp(appData.app.id));
@@ -2248,26 +2271,32 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
     final int iconCachePx = (size * MediaQuery.devicePixelRatioOf(themeContext))
         .round();
     Widget iconChild;
-    if (bytesForImage != null) {
-      iconChild = GestureDetector(
-        onTap: onTap,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(borderRadius),
-          child: Image.memory(
-            bytesForImage,
-            height: size,
-            width: size,
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-            cacheWidth: iconCachePx,
-            cacheHeight: iconCachePx,
+    final Widget rawVisual = bytesForImage != null
+        ? ClipRRect(
+            borderRadius: BorderRadius.circular(borderRadius),
+            child: Image.memory(
+              bytesForImage,
+              height: size,
+              width: size,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              cacheWidth: iconCachePx,
+              cacheHeight: iconCachePx,
+            ),
+          )
+        : emptyPlaceholder;
+    if (onTap != null) {
+      iconChild = TvFocusRing(
+        borderRadius: BorderRadius.circular(borderRadius),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(borderRadius),
+            child: rawVisual,
           ),
         ),
       );
-    } else {
-      iconChild = GestureDetector(onTap: onTap, child: emptyPlaceholder);
-    }
-    if (onTap != null) {
       // One TalkBack button that says what a tap does (upstream #3398,
       // 1002b143), instead of an unlabelled tap target.
       iconChild = Semantics(
@@ -2278,6 +2307,8 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
         onTap: onTap,
         child: iconChild,
       );
+    } else {
+      iconChild = rawVisual;
     }
     if (heroTag != null) {
       return Hero(
@@ -3149,24 +3180,27 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
                 ),
               )
             : StoreSourceIconForUrl(url: url, size: _storeSourceIconSize);
-        final Widget iconButton = Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () =>
-                launchUrlString(url, mode: LaunchMode.externalApplication),
-            onLongPress: hasLongPressMenu
-                ? null
-                : () {
-                    _toastUrl(iconBuilderContext, url);
-                    Clipboard.setData(ClipboardData(text: url));
-                  },
-            borderRadius: BorderRadius.circular(12),
-            child: SizedBox.square(
-              dimension: _storeSourceButtonSize,
-              child: Center(
-                child: SizedBox.square(
-                  dimension: _storeSourceIconSize,
-                  child: Center(child: picture),
+        final Widget iconButton = TvFocusRing(
+          borderRadius: BorderRadius.circular(12),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () =>
+                  launchUrlString(url, mode: LaunchMode.externalApplication),
+              onLongPress: hasLongPressMenu
+                  ? null
+                  : () {
+                      _toastUrl(iconBuilderContext, url);
+                      Clipboard.setData(ClipboardData(text: url));
+                    },
+              borderRadius: BorderRadius.circular(12),
+              child: SizedBox.square(
+                dimension: _storeSourceButtonSize,
+                child: Center(
+                  child: SizedBox.square(
+                    dimension: _storeSourceIconSize,
+                    child: Center(child: picture),
+                  ),
                 ),
               ),
             ),
@@ -3625,10 +3659,28 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
             ),
             const SizedBox(width: 8),
             Expanded(
-              child: GestureDetector(
-                onTap: onTap,
-                child: Text(value, style: linkStyle),
-              ),
+              child: onTap != null
+                  ? Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TvFocusRing(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: onTap,
+                            borderRadius: BorderRadius.circular(8),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 2,
+                              ),
+                              child: Text(value, style: linkStyle),
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  : Text(value, style: linkStyle),
             ),
           ],
         ),
@@ -3800,8 +3852,14 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
       );
       const Size expressiveMinimumSize = Size(48, 52);
       final App? appForMenuCheck = app?.app;
+      final bool isWebLink =
+          appForMenuCheck != null && isWebLinkApp(appForMenuCheck);
+      final bool isGooglePlay =
+          appForMenuCheck != null && isGooglePlayApp(appForMenuCheck);
       final bool hasSkipOverflowMenu =
           appForMenuCheck != null &&
+          !isWebLink &&
+          !isGooglePlay &&
           appForMenuCheck.installedVersion != null &&
           (appHasActionableUpdate(appForMenuCheck) ||
               versionOrderUncertainUpdate(appForMenuCheck) ||
@@ -3835,6 +3893,91 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
 
       if (_editMode) {
         return const SizedBox.shrink();
+      }
+
+      if (app != null && (isWebLink || isGooglePlay)) {
+        final String targetUrl = app.app.url.trim();
+        final bool showOpenInstalled =
+            isGooglePlay && app.app.installedVersion != null;
+        final ButtonStyle openButtonStyle = FilledButton.styleFrom(
+          minimumSize: expressiveMinimumSize,
+          maximumSize: expressiveMaximumSize,
+          padding: expressivePadding,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(expressiveRadius),
+          ),
+          backgroundColor: actionTheme.colorScheme.secondaryContainer,
+          foregroundColor: actionTheme.colorScheme.onSecondaryContainer,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        );
+        final Widget viewLinkButton = TvFocusRing(
+          borderRadius: BorderRadius.circular(expressiveRadius),
+          child: FilledButton(
+            key: const ValueKey<String>('app_detail_view_link_button'),
+            style: expressiveFilled,
+            onPressed: targetUrl.isEmpty
+                ? null
+                : () {
+                    hapticSelection();
+                    launchUrlString(
+                      targetUrl,
+                      mode: LaunchMode.externalApplication,
+                    );
+                  },
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.open_in_new_rounded, size: 18),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    tr('viewLink'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        if (!showOpenInstalled) {
+          return SizedBox(height: 52, width: double.infinity, child: viewLinkButton);
+        }
+        return SizedBox(
+          height: 52,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                flex: 1,
+                child: TvFocusRing(
+                  borderRadius: BorderRadius.circular(expressiveRadius),
+                  child: FilledButton.tonal(
+                    key: const ValueKey<String>('app_detail_open_button'),
+                    style: openButtonStyle,
+                    onPressed: () {
+                      hapticSelection();
+                      packageManager.openApp(app.app.id);
+                    },
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.center,
+                      child: Text(
+                        tr('open'),
+                        maxLines: 1,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(flex: 2, child: viewLinkButton),
+            ],
+          ),
+        );
       }
 
       // Update label shows size when known from the source metadata.
@@ -5808,14 +5951,17 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
               ),
             );
 
+      final bool isWebLinkEntry = app != null && isWebLinkApp(app.app);
+      final bool isGooglePlayEntry = app != null && isGooglePlayApp(app.app);
       return Column(
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: 12),
-          ?trackOnlyInstalledErrorCard,
+          if (!isWebLinkEntry && !isGooglePlayEntry)
+            ?trackOnlyInstalledErrorCard,
           if (buttonsAtTop && actionButtonsWidget != null) actionButtonsWidget,
-          versionCard,
+          if (!isWebLinkEntry) versionCard,
           ?securityCard,
           detailsCard,
           if ((app?.app.additionalSettings['about'] is String &&

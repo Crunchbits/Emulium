@@ -96,6 +96,11 @@ App normalizeSkippedLatestVersion(App app) {
 }
 
 bool appHasActionableUpdate(App app) {
+  if (isWebLinkApp(app)) return false;
+  if (isGooglePlayApp(app) &&
+      isPlayStoreVariesWithDeviceVersion(app.latestVersion)) {
+    return false;
+  }
   if (app.installedVersion == null ||
       app.latestVersion.isEmpty ||
       isSkipActiveForCurrentLatest(app)) {
@@ -110,6 +115,9 @@ bool appHasActionableUpdate(App app) {
 /// lists, notifications and background installs, which go by
 /// [appHasActionableUpdate], keep ignoring it.
 bool appOffersDowngrade(App app) =>
+    !isWebLinkApp(app) &&
+    !(isGooglePlayApp(app) &&
+        isPlayStoreVariesWithDeviceVersion(app.latestVersion)) &&
     app.installedVersion != null &&
     app.latestVersion.isNotEmpty &&
     // Also reads as newer on device, but there is no release to go to.
@@ -133,6 +141,11 @@ App markTrackOnlyDowngraded(App app) {
 }
 
 bool versionOrderUncertainUpdate(App app) {
+  if (isWebLinkApp(app)) return false;
+  if (isGooglePlayApp(app) &&
+      isPlayStoreVariesWithDeviceVersion(app.latestVersion)) {
+    return false;
+  }
   if (app.installedVersion == null ||
       app.latestVersion.isEmpty ||
       isSkipActiveForCurrentLatest(app)) {
@@ -147,8 +160,16 @@ bool appUpdateIsUserVisible(
   App app, {
   bool includeVersionOrderUncertain = false,
 }) {
+  if (isWebLinkApp(app)) return false;
+  if (isGooglePlayApp(app) &&
+      isPlayStoreVariesWithDeviceVersion(app.latestVersion)) {
+    return false;
+  }
   if (isSkipActiveForCurrentLatest(app)) return false;
-  if (app.installedVersion == null) return app.latestVersion.isNotEmpty;
+  if (app.installedVersion == null) {
+    if (isGooglePlayApp(app)) return false;
+    return app.latestVersion.isNotEmpty;
+  }
   return appHasActionableUpdate(app) ||
       (includeVersionOrderUncertain && versionOrderUncertainUpdate(app));
 }
@@ -241,6 +262,9 @@ List<String> appIdsForManualRefresh({
 }) {
   return apps
       .where((App app) {
+        if (isWebLinkApp(app)) {
+          return false;
+        }
         final bool onDemandOnly = app.settings.getBool('onDemandOnly');
         if (onDemandOnlyList) {
           return onDemandOnly;
@@ -814,8 +838,11 @@ extension AppsProviderUpdates on AppsProvider {
   /// rebuild) once per app.
   Future<_FetchedAppUpdate?> _fetchUpdateSnapshot(String appId) async {
     final App? currentApp = apps[appId]?.app;
-    // Pause update checks until the user resolves a pending repo rename.
-    if (currentApp == null || currentApp.hasPendingRepoRename) {
+    // Pause update checks until the user resolves a pending repo rename,
+    // and never run update checks on generic Web Link bookmarks.
+    if (currentApp == null ||
+        currentApp.hasPendingRepoRename ||
+        isWebLinkApp(currentApp)) {
       return null;
     }
     final SourceProvider sourceProvider = SourceProvider();
@@ -1117,6 +1144,7 @@ extension AppsProviderUpdates on AppsProvider {
       Duration(minutes: settingsProvider.updateInterval),
     );
     final List<String> appIds = apps.values
+        .where((app) => !isWebLinkApp(app.app))
         .where((app) => !app.app.settings.getBool('onDemandOnly'))
         // Paused until the user resolves the rename (see
         // [_fetchUpdateSnapshot]): a check would skip it, and its old
@@ -1162,6 +1190,7 @@ extension AppsProviderUpdates on AppsProvider {
     DateTime? earliest;
     for (final listing in apps.values) {
       final App app = listing.app;
+      if (isWebLinkApp(app)) continue;
       if (app.settings.getBool('onDemandOnly')) continue;
       // Checks skip it until the rename is resolved, so its past due time
       // would make every wake-up load in full (#317).
@@ -1293,7 +1322,10 @@ extension AppsProviderUpdates on AppsProvider {
       if (specificIds != null) {
         // Keep only IDs that resolve to exactly one listing, so an ambiguous
         // package ID (tracked from two stores) can't null-crash below.
-        appIds = specificIds.where((id) => apps[id] != null).toSet().toList();
+        appIds = specificIds
+            .where((id) => apps[id] != null && !isWebLinkApp(apps[id]!.app))
+            .toSet()
+            .toList();
         if (settingsProvider.onlyCheckInstalledOrTrackOnlyApps) {
           appIds.removeWhere((id) {
             final App app = apps[id]!.app;
@@ -1524,6 +1556,9 @@ extension AppsProviderUpdates on AppsProvider {
     final List<String> updateAppIds = [];
     for (final appInMemory in apps.values) {
       final app = appInMemory.app;
+      if (isWebLinkApp(app)) {
+        continue;
+      }
       if (excludeOnDemandOnly && app.settings.getBool('onDemandOnly')) {
         continue;
       }
@@ -1531,6 +1566,7 @@ extension AppsProviderUpdates on AppsProvider {
 
       if (installed == null) {
         if (!(nonInstalledOnly || !installedOnly)) continue;
+        if (isGooglePlayApp(app)) continue;
         // Never installed → always installable.
         updateAppIds.add(appInMemory.listingKey);
       } else {

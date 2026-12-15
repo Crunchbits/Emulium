@@ -1085,5 +1085,9 @@
     "treatNewAssetSameVersionAsUpdate": "Treat a new asset with the same version as an update",
     "version_rebuilt_asset_detail": "A newer release asset is available for this version",
     "githubUserNotFound": "GitHub user \"{}\" not found",
-    "githubStarListsPatHint": "Add a GitHub PAT in Settings to filter by Star Lists:\n• Any user: Loads their public Star Lists.\n• Your username: Also includes private lists (if token permissions allow)."
+    "githubStarListsPatHint": "Add a GitHub PAT in Settings to filter by Star Lists:\n• Any user: Loads their public Star Lists.\n• Your username: Also includes private lists (if token permissions allow).",
+    "viewLink": "View Link",
+    "addAsWebLink": "Add as Web Link",
+    "saveAsWebLink": "Save as Web Link",
+    "webLinkModeHint": "Saves any URL as a bookmark link (no installs or update checks)"
 }

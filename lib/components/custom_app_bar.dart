@@ -1,6 +1,7 @@
 import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:obtainium/components/ui_widgets.dart' show TvFocusRing;
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/theme/app_theme_accent.dart';
 import 'package:provider/provider.dart';
@@ -77,6 +78,11 @@ class _CustomAppBarState extends State<CustomAppBar> {
   // where a plain one does (see [_compactTitle] for pages with a back button).
   static const double _titleTapInset = 8;
 
+  Widget _wrapToolbarControl(Widget child) {
+    if (child is TvFocusRing) return child;
+    return TvFocusRing(borderRadius: BorderRadius.circular(24), child: child);
+  }
+
   Widget _compactTitle(BuildContext context) {
     final Widget text = Text(
       widget.title,
@@ -115,17 +121,20 @@ class _CustomAppBarState extends State<CustomAppBar> {
         child: Semantics(
           button: true,
           onTapHint: widget.titleTapSemanticsHint,
-          child: InkWell(
-            onTap: onTitleTap,
-            customBorder: const StadiumBorder(),
-            child: Padding(
-              padding: EdgeInsetsDirectional.only(
-                start: startInset,
-                end: _titleTapInset,
-                top: 6,
-                bottom: 6,
+          child: TvFocusRing(
+            borderRadius: BorderRadius.circular(20),
+            child: InkWell(
+              onTap: onTitleTap,
+              customBorder: const StadiumBorder(),
+              child: Padding(
+                padding: EdgeInsetsDirectional.only(
+                  start: startInset,
+                  end: _titleTapInset,
+                  top: 6,
+                  bottom: 6,
+                ),
+                child: titleContent,
               ),
-              child: titleContent,
             ),
           ),
         ),
@@ -203,14 +212,21 @@ class _CustomAppBarState extends State<CustomAppBar> {
     final bool transparentAppBar =
         blurEnabled || widget.matchGradientBackground;
 
+    final Widget? wrappedLeading = widget.leading != null
+        ? _wrapToolbarControl(widget.leading!)
+        : null;
+    final List<Widget>? wrappedActions = widget.actions
+        ?.map(_wrapToolbarControl)
+        .toList();
+
     if (widget.searchWidget != null) {
       // Compact layout - draw the header background as flexibleSpace so the
       // toolbar title/actions render on top of it, not behind it.
       return SliverAppBar(
         pinned: true,
         automaticallyImplyLeading: false,
-        leading: widget.leading,
-        actions: widget.actions,
+        leading: wrappedLeading,
+        actions: wrappedActions,
         titleSpacing: 0,
         bottom: widget.bottom,
         elevation: 0,
@@ -285,9 +301,9 @@ class _CustomAppBarState extends State<CustomAppBar> {
     return SliverAppBar(
       pinned: true,
       automaticallyImplyLeading: false,
-      leading: widget.leading,
+      leading: wrappedLeading,
       leadingWidth: widget.leading != null ? kToolbarHeight : null,
-      actions: widget.actions,
+      actions: wrappedActions,
       expandedHeight: widget.title.isEmpty ? null : 100,
       bottom: widget.bottom,
       elevation: 0,

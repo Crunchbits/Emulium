@@ -43,6 +43,8 @@ import android.util.DisplayMetrics
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.core.content.FileProvider
 import androidx.core.content.ContextCompat
@@ -352,12 +354,30 @@ class MainActivity : FlutterActivity() {
     private val storageExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    private fun disableDefaultFocusHighlight(view: View?) {
+        if (view == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        view.defaultFocusHighlightEnabled = false
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                disableDefaultFocusHighlight(view.getChildAt(i))
+            }
+        }
+    }
+
+    override fun onFlutterUiDisplayed() {
+        super.onFlutterUiDisplayed()
+        disableDefaultFocusHighlight(window.decorView)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installNativeCrashHandler(this)
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             window.attributes = window.attributes.apply {
                 rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT
+            }
+            window.decorView.post {
+                disableDefaultFocusHighlight(window.decorView)
             }
         }
         sweepOrphanedReleaseCache(applicationContext)
@@ -564,6 +584,9 @@ class MainActivity : FlutterActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            disableDefaultFocusHighlight(window.decorView)
+        }
         val watcher = installWatcher ?: return
         if (!hasFocus) {
             // Only record the initial loss time; don't overwrite on subsequent oscillations
@@ -651,6 +674,9 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        window.decorView.post {
+            disableDefaultFocusHighlight(window.decorView)
+        }
         installerChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         installerChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
