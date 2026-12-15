@@ -54,6 +54,13 @@ void main() {
     });
     settings = SettingsProvider()
       ..prefs = await SharedPreferences.getInstance();
+    settings.appsListGroupBy = AppsListGroupBy.none;
+    settings.sortColumn = SortColumnSettings.nameAuthor;
+    settings.sortOrder = SortOrderSettings.ascending;
+    settings.showAppTypeBadge = true;
+    settings.showTrackedStoreBadge = true;
+    settings.showAuthorBadge = true;
+    settings.showNotesBadge = false;
     settings.rightSwipeAction = SwipeAction.pin;
     settings.leftSwipeAction = SwipeAction.pin;
     provider = _Apps();

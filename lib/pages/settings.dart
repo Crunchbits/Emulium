@@ -2353,6 +2353,7 @@ class _AppearanceSection extends StatelessWidget {
           value: sp.showFoldersAsTabs,
           onChanged: (value) => sp.showFoldersAsTabs = value,
         ),
+        const _AppsSplitRatioSlider(),
         AppSwitchListTile(
           title: Text(tr('updateButtonsAtTopOfAppPage')),
           value: sp.updateButtonsAtTopOfAppPage,
@@ -2869,6 +2870,115 @@ class _CardCornerScaleSliderState extends State<_CardCornerScaleSlider> {
                       },
                       onChangeEnd: (double v) {
                         context.read<SettingsProvider>().cardCornerScale = v;
+                        setState(() => _dragValue = null);
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AppsSplitRatioSlider extends StatefulWidget {
+  const _AppsSplitRatioSlider();
+
+  @override
+  State<_AppsSplitRatioSlider> createState() => _AppsSplitRatioSliderState();
+}
+
+class _AppsSplitRatioSliderState extends State<_AppsSplitRatioSlider> {
+  double? _dragValue;
+  late final FocusNode _sliderFocusNode;
+
+  @override
+  void initState() {
+    super.initState();
+    _sliderFocusNode = FocusNode(canRequestFocus: false, skipTraversal: true);
+  }
+
+  @override
+  void dispose() {
+    _sliderFocusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme cs = Theme.of(context).colorScheme;
+    final double value =
+        _dragValue ??
+        context.select<SettingsProvider, double>((s) => s.appsSplitRatio);
+    final isTV = context.read<SettingsProvider>().isTV;
+    final int leftPct = (value * 100).round();
+    final int rightPct = 100 - leftPct;
+    final int divisions =
+        ((SettingsProvider.appsSplitRatioMax -
+                    SettingsProvider.appsSplitRatioMin) *
+                100)
+            .round();
+    return Padding(
+      key: const ValueKey<String>('apps_split_ratio_slider'),
+      padding: const EdgeInsets.fromLTRB(
+        kM3eSettingsCardHorizontalInset,
+        8,
+        kM3eSettingsCardHorizontalInset,
+        8,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(Icons.vertical_split_rounded, color: cs.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: DefaultTextStyle.merge(
+                    style: m3eSliderTitleStyle(context),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(tr('appsSplitRatio'))),
+                        Text('$leftPct% / $rightPct%'),
+                      ],
+                    ),
+                  ),
+                ),
+                TVSliderWrapper(
+                  value: value,
+                  min: SettingsProvider.appsSplitRatioMin,
+                  max: SettingsProvider.appsSplitRatioMax,
+                  divisions: divisions,
+                  onChanged: (double v) {
+                    setState(() => _dragValue = v);
+                  },
+                  onChangeEnd: (double v) {
+                    context.read<SettingsProvider>().appsSplitRatio = v;
+                    setState(() => _dragValue = null);
+                  },
+                  child: SliderTheme(
+                    data: m3eSliderTheme(context),
+                    child: Slider(
+                      focusNode: isTV ? _sliderFocusNode : null,
+                      min: SettingsProvider.appsSplitRatioMin,
+                      max: SettingsProvider.appsSplitRatioMax,
+                      divisions: divisions,
+                      label: '$leftPct% / $rightPct%',
+                      value: value.clamp(
+                        SettingsProvider.appsSplitRatioMin,
+                        SettingsProvider.appsSplitRatioMax,
+                      ),
+                      onChanged: (double v) {
+                        setState(() => _dragValue = v);
+                      },
+                      onChangeEnd: (double v) {
+                        context.read<SettingsProvider>().appsSplitRatio = v;
                         setState(() => _dragValue = null);
                       },
                     ),

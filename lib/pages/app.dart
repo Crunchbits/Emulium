@@ -18,6 +18,7 @@ import 'package:obtainium/components/app_bottom_sheet.dart';
 import 'package:obtainium/components/app_page_section_title.dart';
 import 'package:obtainium/components/app_smooth_surface.dart';
 import 'package:obtainium/components/category_action_chip.dart';
+import 'package:obtainium/components/category_icon_picker.dart';
 import 'package:obtainium/components/ui_widgets.dart' show ExplainedWhenOff;
 import 'package:obtainium/pages/additional_options_page.dart';
 import 'package:obtainium/pages/page_route_slide_up.dart';
@@ -25,6 +26,7 @@ import 'package:obtainium/theme/app_dialog_theme.dart';
 import 'package:obtainium/theme/app_form_field_styles.dart';
 import 'package:obtainium/theme/app_page_icon_colors.dart';
 import 'package:obtainium/theme/app_theme_accent.dart';
+import 'package:obtainium/utils/category_icons.dart';
 import 'package:obtainium/utils/format_utils.dart';
 import 'package:obtainium/widgets/app_toast.dart';
 import 'package:obtainium/widgets/help_hint_icon.dart';
@@ -1062,6 +1064,8 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
   final FocusNode _notesEditFocusNode = FocusNode();
   final GlobalKey _notesEditSectionKey = GlobalKey();
   List<String> _editCategories = [];
+  String? _editBadgeIconId;
+  String? _editBaselineBadgeIconId;
 
   String _editBaselineName = '';
   String _editBaselineAuthor = '';
@@ -1250,6 +1254,7 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
     _editBaselineUrl = _urlController.text;
     _editBaselinePackage = _packageController.text;
     _editBaselineNotes = _notesController.text;
+    _editBaselineBadgeIconId = _editBadgeIconId;
     _editBaselineCategories = List<String>.from(_editCategories);
     _editBaselineIconFingerprint = _iconFingerprintForEditBaseline(
       appData.icon,
@@ -1285,6 +1290,7 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
     if (_urlController.text != _editBaselineUrl) return true;
     if (_packageController.text != _editBaselinePackage) return true;
     if (_notesController.text != _editBaselineNotes) return true;
+    if (_editBadgeIconId != _editBaselineBadgeIconId) return true;
     if (!listEquals(_editCategories, _editBaselineCategories)) return true;
     if (_editIconStagingIsDirty()) return true;
     return false;
@@ -1456,6 +1462,7 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
     _notesController.text = aboutRaw is String
         ? aboutRaw
         : (aboutRaw?.toString() ?? '');
+    _editBadgeIconId = appBadgeIconId(appData.app);
     _urlController.text = appData.app.url;
     _packageController.text = appData.app.id;
     _editCategories = List<String>.from(appData.app.categories);
@@ -1525,6 +1532,12 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
       updatedApp.additionalSettings.remove('about');
     } else {
       updatedApp.additionalSettings['about'] = notesText;
+    }
+    final String? badgeIcon = _editBadgeIconId?.trim();
+    if (badgeIcon == null || badgeIcon.isEmpty) {
+      updatedApp.additionalSettings.remove('badgeIcon');
+    } else {
+      updatedApp.additionalSettings['badgeIcon'] = badgeIcon;
     }
 
     if (_editStagedClearOverride &&
@@ -1981,6 +1994,13 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
         KeyedSubtree(
           key: _notesEditSectionKey,
           child: _materialAppPageSectionCard(ctx, tr('notes'), [
+            AppBadgePickerRow(
+              iconId: _editBadgeIconId,
+              onChanged: (String? nextIcon) {
+                setState(() => _editBadgeIconId = nextIcon);
+              },
+            ),
+            const SizedBox(height: 12),
             TextField(
               controller: _notesController,
               focusNode: _notesEditFocusNode,
@@ -3621,54 +3641,90 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
     }
 
     Widget buildAboutBlock(BuildContext themeContext) {
-      if (app?.app.additionalSettings['about'] is! String ||
-          (app?.app.additionalSettings['about'] as String).isEmpty) {
+      final String aboutRaw =
+          app?.app.additionalSettings['about'] is String
+          ? (app!.app.additionalSettings['about'] as String).trim()
+          : '';
+      final IconData? badgeIcon = app != null
+          ? categoryIconDataFor(appBadgeIconId(app.app))
+          : null;
+      if (aboutRaw.isEmpty && badgeIcon == null) {
         return const SizedBox.shrink();
       }
-      final String aboutRaw = app?.app.additionalSettings['about'] as String;
-      // GFM collapses single newlines; two spaces before newline = hard break so
-      // multi-line notes match what was typed in the editor.
-      final String aboutForMarkdown = aboutRaw
-          .replaceAll('\r\n', '\n')
-          .replaceAll('\r', '\n')
-          .replaceAll('\n', '  \n');
-      return GestureDetector(
-        onLongPress: () {
-          Clipboard.setData(ClipboardData(text: aboutRaw));
-          ScaffoldMessenger.of(context).showSnackBar(
-            buildAppSnackBar(
-              context,
-              tr('copiedToClipboard'),
-              scaffoldHasBottomBar: !widget.isEmbedded,
-            ),
-          );
-        },
-        // flutter_markdown_plus is still on flutter/material.
-        child: LegacyMaterialBridge(
-          child: Markdown(
-            physics: const NeverScrollableScrollPhysics(),
-            shrinkWrap: true,
-            styleSheet: MarkdownStyleSheet(
-              blockquoteDecoration: BoxDecoration(
-                color: Theme.of(themeContext).cardColor,
+      final ThemeData detailTheme = Theme.of(themeContext);
+      final Widget notesBody;
+      if (aboutRaw.isEmpty) {
+        notesBody = Text(
+          tr('noNotesAdded'),
+          style: detailTheme.textTheme.bodyMedium?.copyWith(
+            fontStyle: FontStyle.italic,
+            color: detailTheme.colorScheme.onSurfaceVariant,
+          ),
+        );
+      } else {
+        // GFM collapses single newlines; two spaces before newline = hard break so
+        // multi-line notes match what was typed in the editor.
+        final String aboutForMarkdown = aboutRaw
+            .replaceAll('\r\n', '\n')
+            .replaceAll('\r', '\n')
+            .replaceAll('\n', '  \n');
+        notesBody = GestureDetector(
+          onLongPress: () {
+            Clipboard.setData(ClipboardData(text: aboutRaw));
+            ScaffoldMessenger.of(context).showSnackBar(
+              buildAppSnackBar(
+                context,
+                tr('copiedToClipboard'),
+                scaffoldHasBottomBar: !widget.isEmbedded,
               ),
-              textAlign: WrapAlignment.center,
-            ),
-            data: aboutForMarkdown,
-            onTapLink: (text, href, title) {
-              if (href != null) {
-                launchUrlString(href, mode: LaunchMode.externalApplication);
-              }
-            },
-            extensionSet: md.ExtensionSet(
-              md.ExtensionSet.gitHubFlavored.blockSyntaxes,
-              [
-                md.EmojiSyntax(),
-                ...md.ExtensionSet.gitHubFlavored.inlineSyntaxes,
-              ],
+            );
+          },
+          // flutter_markdown_plus is still on flutter/material.
+          child: LegacyMaterialBridge(
+            child: Markdown(
+              physics: const NeverScrollableScrollPhysics(),
+              shrinkWrap: true,
+              padding: EdgeInsets.zero,
+              styleSheet: MarkdownStyleSheet(
+                blockquoteDecoration: BoxDecoration(
+                  color: detailTheme.cardColor,
+                ),
+                textAlign: badgeIcon != null
+                    ? WrapAlignment.start
+                    : WrapAlignment.center,
+              ),
+              data: aboutForMarkdown,
+              onTapLink: (text, href, title) {
+                if (href != null) {
+                  launchUrlString(href, mode: LaunchMode.externalApplication);
+                }
+              },
+              extensionSet: md.ExtensionSet(
+                md.ExtensionSet.gitHubFlavored.blockSyntaxes,
+                [
+                  md.EmojiSyntax(),
+                  ...md.ExtensionSet.gitHubFlavored.inlineSyntaxes,
+                ],
+              ),
             ),
           ),
-        ),
+        );
+      }
+      if (badgeIcon == null) return notesBody;
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: CategorySymbolIcon(
+              icon: badgeIcon,
+              size: 20,
+              color: detailTheme.colorScheme.primary,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: notesBody),
+        ],
       );
     }
 
@@ -5609,8 +5665,12 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
           versionCard,
           ?securityCard,
           detailsCard,
-          if (app?.app.additionalSettings['about'] is String &&
-              app?.app.additionalSettings['about'].isNotEmpty)
+          if ((app?.app.additionalSettings['about'] is String &&
+                  (app!.app.additionalSettings['about'] as String)
+                      .trim()
+                      .isNotEmpty) ||
+              (app != null &&
+                  categoryIconDataFor(appBadgeIconId(app.app)) != null))
             _materialAppPageSectionCard(pageThemeContext, tr('notes'), [
               buildAboutBlock(pageThemeContext),
             ]),

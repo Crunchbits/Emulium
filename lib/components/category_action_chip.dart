@@ -45,6 +45,7 @@ class CategoryActionChip extends StatelessWidget {
     required this.state,
     this.iconId,
     this.onPressed,
+    this.onLongPress,
     this.outerPadding = const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
   });
 
@@ -53,6 +54,7 @@ class CategoryActionChip extends StatelessWidget {
   final CategoryActionChipState state;
   final String? iconId;
   final VoidCallback? onPressed;
+  final VoidCallback? onLongPress;
   final EdgeInsetsGeometry outerPadding;
 
   // computeLuminance() gamma-decodes all three channels — non-trivial, and these
@@ -170,6 +172,7 @@ class CategoryActionChip extends StatelessWidget {
           6,
         ),
         onTap: onPressed,
+        onLongPress: onLongPress,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

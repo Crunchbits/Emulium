@@ -8,6 +8,7 @@ import 'package:obtainium/app_sources/github.dart';
 import 'package:obtainium/layout_breakpoints.dart';
 import 'package:obtainium/components/app_page_section_title.dart';
 import 'package:obtainium/components/bulk_add_widget.dart';
+import 'package:obtainium/components/category_icon_picker.dart';
 import 'package:obtainium/components/custom_app_bar.dart';
 import 'package:obtainium/components/generated_form_renderer.dart';
 import 'package:obtainium/components/rippling_wavy_progress/linear.dart';
@@ -304,6 +305,7 @@ class AddAppPageState extends State<AddAppPage> {
   late final TextEditingController _urlFieldController;
   late final FocusNode _urlFieldFocusNode;
   late final TextEditingController _notesController;
+  String? _badgeIconId;
   late final FocusNode _notesFocusNode;
   _AddAppLauncherDestination _selectedLauncherDestination =
       _AddAppLauncherDestination.addByUrl;
@@ -771,6 +773,7 @@ class AddAppPageState extends State<AddAppPage> {
     pickedCategories = [];
     _urlFieldController.clear();
     _notesController.clear();
+    _badgeIconId = null;
   }
 
   void _resetAllInputStates() {
@@ -1804,6 +1807,12 @@ class AddAppPageState extends State<AddAppPage> {
           } else {
             finalAdditionalSettings['about'] = notesText;
           }
+          final String? badgeIcon = _badgeIconId?.trim();
+          if (badgeIcon == null || badgeIcon.isEmpty) {
+            finalAdditionalSettings.remove('badgeIcon');
+          } else {
+            finalAdditionalSettings['badgeIcon'] = badgeIcon;
+          }
           app = await appsProvider.addNewListing(
             app.copyWith(
               categories: pickedCategories,
@@ -2373,6 +2382,13 @@ class AddAppPageState extends State<AddAppPage> {
                     padding: const EdgeInsets.only(top: 8, bottom: 10),
                     child: appPageCardSectionHeaderLabel(context, tr('notes')),
                   ),
+                  AppBadgePickerRow(
+                    iconId: _badgeIconId,
+                    onChanged: (String? nextIcon) {
+                      setState(() => _badgeIconId = nextIcon);
+                    },
+                  ),
+                  const SizedBox(height: 12),
                   if (settingsProvider.isTV)
                     TvTextFieldFocus(
                       textFocusNode: _notesFocusNode,

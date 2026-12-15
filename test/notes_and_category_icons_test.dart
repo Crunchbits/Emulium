@@ -143,17 +143,17 @@ void main() {
       final SettingsProvider sp = SettingsProvider();
       sp.prefs = await SharedPreferences.getInstance();
 
-      expect(sp.showNotesBadge, isFalse);
-      expect(sp.notesPreviewMaxLines, 2);
-      expect(sp.folderShowNotesBadge('folder-1'), isFalse);
-
-      sp.showNotesBadge = true;
       expect(sp.showNotesBadge, isTrue);
+      expect(sp.notesPreviewMaxLines, 2);
       expect(sp.folderShowNotesBadge('folder-1'), isTrue);
 
-      sp.setFolderShowNotesBadge('folder-1', false);
+      sp.showNotesBadge = false;
+      expect(sp.showNotesBadge, isFalse);
       expect(sp.folderShowNotesBadge('folder-1'), isFalse);
-      expect(sp.showNotesBadge, isTrue);
+
+      sp.setFolderShowNotesBadge('folder-1', true);
+      expect(sp.folderShowNotesBadge('folder-1'), isTrue);
+      expect(sp.showNotesBadge, isFalse);
 
       sp.notesPreviewMaxLines = 3;
       expect(sp.notesPreviewMaxLines, 3);
@@ -216,15 +216,15 @@ void main() {
 
       final Finder notesChip = find.widgetWithText(FilterChip, 'Notes');
       expect(notesChip, findsOneWidget);
-      expect(sp.showNotesBadge, isFalse);
-
-      await tester.tap(notesChip);
-      await tester.pumpAndSettle();
       expect(sp.showNotesBadge, isTrue);
 
       await tester.tap(notesChip);
       await tester.pumpAndSettle();
       expect(sp.showNotesBadge, isFalse);
+
+      await tester.tap(notesChip);
+      await tester.pumpAndSettle();
+      expect(sp.showNotesBadge, isTrue);
     });
   });
 

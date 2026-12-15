@@ -1057,6 +1057,7 @@ const Set<String> obtainXOnlySettingKeys = {
   'collapsedGroups',
   'showFolderedAppsOnMainPage',
   'showFoldersAsTabs',
+  'appsSplitRatio',
   'groupNonInstalledSeparately',
   'groupTrackOnlySeparately',
   'groupUpdatesSeparately',

@@ -135,8 +135,7 @@ void main() {
   });
 
   // D30 #6: TalkBack can't swipe, so a row offers its swipe actions as custom
-  // actions. Default swipes: right = update (nothing to update here, so not
-  // offered), left = delete.
+  // actions. Default swipes: right = edit, left = open.
   testWidgets('a row offers its swipe actions to TalkBack', (tester) async {
     final SemanticsHandle semantics = tester.ensureSemantics();
     await openApps(tester);
@@ -150,7 +149,15 @@ void main() {
       actionIds,
       contains(
         CustomSemanticsAction.getIdentifier(
-          CustomSemanticsAction(label: tr('swipeAction_delete')),
+          CustomSemanticsAction(label: tr('swipeAction_edit')),
+        ),
+      ),
+    );
+    expect(
+      actionIds,
+      contains(
+        CustomSemanticsAction.getIdentifier(
+          CustomSemanticsAction(label: tr('swipeAction_open')),
         ),
       ),
     );

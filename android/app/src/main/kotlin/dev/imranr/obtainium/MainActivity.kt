@@ -39,9 +39,11 @@ import android.provider.DocumentsContract
 import android.system.Os
 import android.text.format.DateFormat
 import android.util.DisplayMetrics
+import android.view.WindowManager
 import androidx.core.content.FileProvider
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import lab.neruno.android_package_manager.toMap
@@ -339,9 +341,16 @@ class MainActivity : FlutterActivity() {
     private val storageExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    override fun getRenderMode(): RenderMode = RenderMode.texture
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installNativeCrashHandler(this)
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            window.attributes = window.attributes.apply {
+                rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_CROSSFADE
+            }
+        }
         sweepOrphanedReleaseCache(applicationContext)
         // Keep observing while the activity is covered or recreated. A new
         // process performs a full Dart load before relying on this journal.

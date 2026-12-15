@@ -544,8 +544,8 @@ class SettingsProvider with ChangeNotifier {
       prefs!.setString(nameKey, action.name);
     }
 
-    syncOne('rightSwipeAction', _rightSwipeNameKey, SwipeAction.update.index);
-    syncOne('leftSwipeAction', _leftSwipeNameKey, SwipeAction.delete.index);
+    syncOne('rightSwipeAction', _rightSwipeNameKey, SwipeAction.edit.index);
+    syncOne('leftSwipeAction', _leftSwipeNameKey, SwipeAction.open.index);
   }
 
   SwipeAction _swipeActionFromPrefs(
@@ -1044,7 +1044,7 @@ class SettingsProvider with ChangeNotifier {
   }
 
   bool get showAppTypeBadge {
-    return prefs?.getBool('showAppTypeBadge') ?? true;
+    return prefs?.getBool('showAppTypeBadge') ?? false;
   }
 
   set showAppTypeBadge(bool value) {
@@ -1053,7 +1053,7 @@ class SettingsProvider with ChangeNotifier {
   }
 
   bool get showTrackedStoreBadge {
-    return prefs?.getBool('showTrackedStoreBadge') ?? true;
+    return prefs?.getBool('showTrackedStoreBadge') ?? false;
   }
 
   set showTrackedStoreBadge(bool value) {
@@ -1071,7 +1071,7 @@ class SettingsProvider with ChangeNotifier {
   }
 
   bool get showAuthorBadge {
-    return prefs?.getBool('showAuthorBadge') ?? true;
+    return prefs?.getBool('showAuthorBadge') ?? false;
   }
 
   set showAuthorBadge(bool value) {
@@ -1089,11 +1089,30 @@ class SettingsProvider with ChangeNotifier {
   }
 
   bool get showNotesBadge {
-    return prefs?.getBool('showNotesBadge') ?? false;
+    return prefs?.getBool('showNotesBadge') ?? true;
   }
 
   set showNotesBadge(bool value) {
     prefs?.setBool('showNotesBadge', value);
+    notifyListeners();
+  }
+
+  static const double appsSplitRatioMin = 0.25;
+  static const double appsSplitRatioMax = 0.75;
+  // Matches the previous hardcoded 3:4 (3 / 7 ≈ 0.43) Apps list/detail split.
+  static const double appsSplitRatioDefault = 0.43;
+
+  double get appsSplitRatio {
+    final double? stored = prefs?.getDouble('appsSplitRatio');
+    if (stored == null || !stored.isFinite) return appsSplitRatioDefault;
+    return stored.clamp(appsSplitRatioMin, appsSplitRatioMax).toDouble();
+  }
+
+  set appsSplitRatio(double value) {
+    final double clamped = value
+        .clamp(appsSplitRatioMin, appsSplitRatioMax)
+        .toDouble();
+    prefs?.setDouble('appsSplitRatio', clamped);
     notifyListeners();
   }
 
@@ -1195,9 +1214,9 @@ class SettingsProvider with ChangeNotifier {
 
   SortColumnSettings get sortColumn {
     final stored = prefs?.getInt('sortColumn');
-    if (stored == null) return SortColumnSettings.nameAuthor;
+    if (stored == null) return SortColumnSettings.releaseDate;
     if (stored < 0 || stored >= SortColumnSettings.values.length) {
-      return SortColumnSettings.nameAuthor;
+      return SortColumnSettings.releaseDate;
     }
     return SortColumnSettings.values[stored];
   }
@@ -1212,7 +1231,7 @@ class SettingsProvider with ChangeNotifier {
     if (stored == null ||
         stored < 0 ||
         stored >= SortOrderSettings.values.length) {
-      return SortOrderSettings.ascending;
+      return SortOrderSettings.descending;
     }
     return SortOrderSettings.values[stored];
   }
@@ -1289,7 +1308,7 @@ class SettingsProvider with ChangeNotifier {
   }
 
   bool get buryNonInstalled {
-    return prefs?.getBool('buryNonInstalled') ?? false;
+    return prefs?.getBool('buryNonInstalled') ?? true;
   }
 
   set buryNonInstalled(bool show) {
@@ -1335,7 +1354,7 @@ class SettingsProvider with ChangeNotifier {
         if (mode.name == stored) return mode;
       }
     }
-    return AppsListGroupBy.none;
+    return AppsListGroupBy.category;
   }
 
   set appsListGroupBy(AppsListGroupBy mode) {
@@ -2549,7 +2568,7 @@ class SettingsProvider with ChangeNotifier {
     return _swipeActionFromPrefs(
       'rightSwipeAction',
       _rightSwipeNameKey,
-      SwipeAction.update.index,
+      SwipeAction.edit.index,
     );
   }
 
@@ -2563,7 +2582,7 @@ class SettingsProvider with ChangeNotifier {
     return _swipeActionFromPrefs(
       'leftSwipeAction',
       _leftSwipeNameKey,
-      SwipeAction.delete.index,
+      SwipeAction.open.index,
     );
   }
 

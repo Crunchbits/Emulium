@@ -41,6 +41,7 @@ import 'package:obtainium/utils/category_icons.dart';
 import 'package:obtainium/layout_breakpoints.dart';
 import 'package:obtainium/components/custom_app_bar.dart';
 import 'package:obtainium/components/empty_state_illustration.dart';
+import 'package:obtainium/components/generated_form_renderer.dart';
 import 'package:obtainium/components/rippling_wavy_progress/circular.dart';
 import 'package:obtainium/components/rippling_wavy_progress/linear.dart';
 import 'package:obtainium/components/ui_widgets.dart'
@@ -218,6 +219,7 @@ class _AppsGroupHeaderDelegate extends SliverPersistentHeaderDelegate {
   final int count;
   final bool isExpanded;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
   final double cardRadius;
   final double collapsedRadius;
   final ColorScheme colorScheme;
@@ -228,6 +230,7 @@ class _AppsGroupHeaderDelegate extends SliverPersistentHeaderDelegate {
     required this.count,
     required this.isExpanded,
     required this.onTap,
+    this.onLongPress,
     required this.cardRadius,
     required this.collapsedRadius,
     required this.colorScheme,
@@ -269,6 +272,7 @@ class _AppsGroupHeaderDelegate extends SliverPersistentHeaderDelegate {
         count: count,
         isExpanded: isExpanded,
         onTap: onTap,
+        onLongPress: onLongPress,
         collapsedRadius: collapsedRadius,
         colorScheme: colorScheme,
       ),
@@ -281,6 +285,7 @@ class _AppsGroupHeaderDelegate extends SliverPersistentHeaderDelegate {
         oldDelegate.titleIconId != titleIconId ||
         oldDelegate.count != count ||
         oldDelegate.isExpanded != isExpanded ||
+        (oldDelegate.onLongPress == null) != (onLongPress == null) ||
         oldDelegate.cardRadius != cardRadius ||
         oldDelegate.collapsedRadius != collapsedRadius ||
         oldDelegate.colorScheme != colorScheme;
@@ -705,6 +710,7 @@ int _appsPageSettingsRebuildToken(SettingsProvider s, String? viewSettingsId) {
   return Object.hashAll([
     s.showFolderedAppsOnMainPage,
     s.showFoldersAsTabs,
+    s.appsSplitRatio,
     s.pinUpdates,
     s.buryNonInstalled,
     s.sortColumn,
@@ -898,6 +904,15 @@ String appNotesPreviewText(App app) {
   return rawNotes.replaceAll('\r\n', '\n').replaceAll('\r', '\n').trim();
 }
 
+/// Returns the trimmed Material Symbols icon ID configured as an app's badge,
+/// or `null` when unset/blank.
+String? appBadgeIconId(App app) {
+  final dynamic raw = app.additionalSettings['badgeIcon'];
+  if (raw is! String) return null;
+  final String trimmed = raw.trim();
+  return trimmed.isEmpty ? null : trimmed;
+}
+
 class _AppListItem extends StatelessWidget {
   const _AppListItem({
     required this.appId,
@@ -917,6 +932,7 @@ class _AppListItem extends StatelessWidget {
     required this.showNotesBadge,
     required this.notesPreviewMaxLines,
     required this.showCheckmark,
+    this.onCategoryLongPress,
     this.sourceHost,
     this.itemBorderRadius,
     this.isSplitPaneActive = false,
@@ -928,6 +944,7 @@ class _AppListItem extends StatelessWidget {
   final Widget iconWidget;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
+  final ValueChanged<String>? onCategoryLongPress;
   final bool highlightTouchTargets;
   final Map<String?, int> categoryColors;
   final Map<String, String> categoryIcons;
@@ -1512,52 +1529,77 @@ class _AppListItem extends StatelessWidget {
                         ),
                     ],
                   ),
-                  subtitle: showAuthorBadge
-                      ? Text(
-                          tr('byX', args: [app.author]),
-                          maxLines: 1,
-                          style: TextStyle(
-                            overflow: TextOverflow.ellipsis,
-                            fontWeight: pinned
-                                ? FontWeight.w600
-                                : FontWeight.normal,
+                  subtitle: () {
+                    final String notesPreview = showNotesBadge
+                        ? appNotesPreviewText(app.app)
+                        : '';
+                    final IconData? badgeIcon = showNotesBadge
+                        ? categoryIconDataFor(appBadgeIconId(app.app))
+                        : null;
+                    final bool showNotesRow =
+                        showNotesBadge &&
+                        (notesPreview.isNotEmpty || badgeIcon != null);
+                    if (!showAuthorBadge && !showNotesRow) return null;
+
+                    Widget? buildNotesLine() {
+                      if (!showNotesRow) return null;
+                      final bool isPlaceholder = notesPreview.isEmpty;
+                      final Widget textWidget = Text(
+                        isPlaceholder ? tr('noNotesAdded') : notesPreview,
+                        maxLines: isPlaceholder ? 1 : notesPreviewMaxLines,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                          fontStyle: isPlaceholder ? FontStyle.italic : null,
+                        ),
+                      );
+                      if (badgeIcon == null) return textWidget;
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 1),
+                            child: CategorySymbolIcon(
+                              icon: badgeIcon,
+                              size: 15,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
                           ),
-                        )
-                      : null,
+                          const SizedBox(width: 5),
+                          Expanded(child: textWidget),
+                        ],
+                      );
+                    }
+
+                    final Widget? notesLine = buildNotesLine();
+                    if (!showAuthorBadge) return notesLine;
+                    final Widget authorLine = Text(
+                      tr('byX', args: [app.author]),
+                      maxLines: 1,
+                      style: TextStyle(
+                        overflow: TextOverflow.ellipsis,
+                        fontWeight: pinned
+                            ? FontWeight.w600
+                            : FontWeight.normal,
+                      ),
+                    );
+                    if (notesLine == null) return authorLine;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        authorLine,
+                        const SizedBox(height: 2),
+                        notesLine,
+                      ],
+                    );
+                  }(),
                   trailing: downloadProgress != null
                       ? buildDownloadProgressControl()
                       : trailingRow,
                   onTap: onTap,
                 ),
               ),
-              if (showNotesBadge &&
-                  appNotesPreviewText(app.app).isNotEmpty)
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onTap,
-                  onLongPress: onLongPress,
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: Padding(
-                      padding: EdgeInsets.only(
-                        left: isLargeScreen ? 12 : 16,
-                        right: isLargeScreen ? 12 : 16,
-                        bottom:
-                            showCategoriesBadge && app.app.categories.isNotEmpty
-                            ? 6
-                            : 8,
-                      ),
-                      child: Text(
-                        appNotesPreviewText(app.app),
-                        maxLines: notesPreviewMaxLines,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
               if (showCategoriesBadge && app.app.categories.isNotEmpty)
                 GestureDetector(
                   // Opaque so the whole row (padding and gaps between chips)
@@ -1582,6 +1624,7 @@ class _AppListItem extends StatelessWidget {
                         categories: app.app.categories,
                         categoryColors: categoryColors,
                         categoryIcons: categoryIcons,
+                        onCategoryLongPress: onCategoryLongPress,
                       ),
                     ),
                   ),
@@ -3701,6 +3744,12 @@ class AppsPageState extends State<AppsPage> {
     ];
   }
 
+  /// Live split ratio while the user is long-press dragging the horizontal
+  /// Apps list / detail divider; null when idle (uses [SettingsProvider.appsSplitRatio]).
+  double? _dragSplitRatio;
+  double _dragStartRatio = SettingsProvider.appsSplitRatioDefault;
+  bool _isDraggingSplit = false;
+
   /// Builds the floating horizontal folder tab bar placed above the bottom
   /// navigation pill on phone/vertical layouts.
   Widget? buildHorizontalFolderTabBar(
@@ -3716,6 +3765,9 @@ class AppsPageState extends State<AppsPage> {
       selectedId: _activeFolderTabId(sp),
       onSelected: selectFolderTab,
       onManageFolders: () => unawaited(_showFolderManageSheet(context)),
+      onLongPressFolder: (String folderId) => unawaited(
+        _showFolderManageSheet(context, initialEditingFolderId: folderId),
+      ),
       blur: blur,
     );
   }
@@ -3729,6 +3781,9 @@ class AppsPageState extends State<AppsPage> {
       selectedId: _activeFolderTabId(sp),
       onSelected: selectFolderTab,
       onManageFolders: () => unawaited(_showFolderManageSheet(context)),
+      onLongPressFolder: (String folderId) => unawaited(
+        _showFolderManageSheet(context, initialEditingFolderId: folderId),
+      ),
     );
   }
 
@@ -5619,6 +5674,11 @@ class AppsPageState extends State<AppsPage> {
         );
       }
       return GestureDetector(
+        // Exclude from semantics so this icon-only long-press shortcut does
+        // not conflict with ListTile's onTap/onLongPress and prevent the row's
+        // label from merging with tap and swipe custom actions in TalkBack
+        // when the tracked store badge is hidden.
+        excludeFromSemantics: true,
         child: Hero(
           tag: widget.folderId != null
               ? 'folder-${widget.folderId}-icon-$rowListingKey'
@@ -5723,6 +5783,10 @@ class AppsPageState extends State<AppsPage> {
               ? () => toggleAppSelected(app)
               : navigateToAppPage,
           onLongPress: () => toggleAppSelected(app),
+          onCategoryLongPress: (String category) {
+            hapticLightImpact();
+            unawaited(_showEditSingleCategorySheet(context, category));
+          },
           highlightTouchTargets: settingsProvider.highlightTouchTargets,
           categoryColors: settingsProvider.categories,
           categoryIcons: settingsProvider.categoryIcons,
@@ -5836,6 +5900,7 @@ class AppsPageState extends State<AppsPage> {
       required String groupKey,
       required String title,
       String? titleIconId,
+      VoidCallback? onHeaderLongPress,
       required List<int> matchingIndices,
     }) {
       final bool isExpanded = !_collapsedGroups.contains(groupKey);
@@ -5855,9 +5920,6 @@ class AppsPageState extends State<AppsPage> {
               titleIconId: titleIconId,
               count: matchingIndices.length,
               isExpanded: isExpanded,
-              cardRadius: appsListGroupCardRadius,
-              collapsedRadius: appsListCollapsedHeaderRadius,
-              colorScheme: theme.colorScheme,
               onTap: () {
                 // Expansion state lives solely in [_collapsedGroups] and is read
                 // fresh on every build; toggle it via the page's own setState.
@@ -5874,6 +5936,10 @@ class AppsPageState extends State<AppsPage> {
                 });
                 _saveCollapsedGroups([groupKey], add: wasExpanded);
               },
+              onLongPress: onHeaderLongPress,
+              cardRadius: appsListGroupCardRadius,
+              collapsedRadius: appsListCollapsedHeaderRadius,
+              colorScheme: theme.colorScheme,
             ),
           ),
           if (matchingIndices.isNotEmpty)
@@ -5940,6 +6006,12 @@ class AppsPageState extends State<AppsPage> {
         title: title,
         titleIconId: rawCategory != null
             ? settingsProvider.categoryIcons[rawCategory]
+            : null,
+        onHeaderLongPress: rawCategory != null
+            ? () {
+                hapticLightImpact();
+                unawaited(_showEditSingleCategorySheet(context, rawCategory));
+              }
             : null,
         matchingIndices: matchingIndices,
       );
@@ -7708,34 +7780,63 @@ class AppsPageState extends State<AppsPage> {
                     ),
                   ],
                   Expanded(
-                    flex: 3,
-                    child: Theme(
-                      data: Theme.of(context).copyWith(
-                        scrollbarTheme: const ScrollbarThemeData(
-                          thumbColor: WidgetStatePropertyAll(
-                            Colors.transparent,
-                          ),
-                          trackColor: WidgetStatePropertyAll(
-                            Colors.transparent,
-                          ),
-                          trackBorderColor: WidgetStatePropertyAll(
-                            Colors.transparent,
-                          ),
-                          minThumbLength: 0,
-                        ),
-                      ),
-                      child: listScaffold,
-                    ),
-                  ),
-                  VerticalDivider(
-                    width: 1,
-                    thickness: 1,
-                    color: Theme.of(context).colorScheme.outlineVariant
-                        .withAlpha(50),
-                  ),
-                  Expanded(
-                    flex: 4,
-                    child: selectedAppIds.isNotEmpty
+                    child: LayoutBuilder(
+                      builder: (BuildContext splitCtx, BoxConstraints box) {
+                        final ColorScheme splitScheme = Theme.of(
+                          splitCtx,
+                        ).colorScheme;
+                        final double totalWidth = box.maxWidth;
+                        final double activeRatio =
+                            (_dragSplitRatio ?? settingsProvider.appsSplitRatio)
+                                .clamp(
+                                  SettingsProvider.appsSplitRatioMin,
+                                  SettingsProvider.appsSplitRatioMax,
+                                )
+                                .toDouble();
+                        final double listWidth = math.max(
+                          0.0,
+                          (totalWidth - 1.0) * activeRatio,
+                        );
+                        return Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Row(
+                              children: [
+                                SizedBox(
+                                  key: const ValueKey<String>(
+                                    'apps_split_list_pane',
+                                  ),
+                                  width: listWidth,
+                                  child: Theme(
+                                    data: Theme.of(context).copyWith(
+                                      scrollbarTheme: const ScrollbarThemeData(
+                                        thumbColor: WidgetStatePropertyAll(
+                                          Colors.transparent,
+                                        ),
+                                        trackColor: WidgetStatePropertyAll(
+                                          Colors.transparent,
+                                        ),
+                                        trackBorderColor:
+                                            WidgetStatePropertyAll(
+                                              Colors.transparent,
+                                            ),
+                                        minThumbLength: 0,
+                                      ),
+                                    ),
+                                    child: listScaffold,
+                                  ),
+                                ),
+                                VerticalDivider(
+                                  width: 1,
+                                  thickness: _isDraggingSplit ? 2 : 1,
+                                  color: _isDraggingSplit
+                                      ? splitScheme.primary
+                                      : splitScheme.outlineVariant.withAlpha(
+                                          50,
+                                        ),
+                                ),
+                                Expanded(
+                                  child: selectedAppIds.isNotEmpty
                         ? Builder(
                             builder: (BuildContext context) {
                               final ColorScheme scheme = Theme.of(context)
@@ -8221,6 +8322,108 @@ class AppsPageState extends State<AppsPage> {
                                     );
                                   },
                                 )),
+                                ),
+                              ],
+                            ),
+                            PositionedDirectional(
+                              start: (listWidth - 9.0).clamp(
+                                0.0,
+                                math.max(0.0, totalWidth - 18.0),
+                              ),
+                              top: 0,
+                              bottom: 0,
+                              width: 18,
+                              child: MouseRegion(
+                                cursor: SystemMouseCursors.resizeColumn,
+                                child: GestureDetector(
+                                  key: const ValueKey<String>(
+                                    'apps_split_drag_handle',
+                                  ),
+                                  behavior: HitTestBehavior.translucent,
+                                  onLongPressStart: (_) {
+                                    hapticLightImpact();
+                                    final double startRatio =
+                                        settingsProvider.appsSplitRatio;
+                                    setState(() {
+                                      _isDraggingSplit = true;
+                                      _dragStartRatio = startRatio;
+                                      _dragSplitRatio = startRatio;
+                                    });
+                                  },
+                                  onLongPressMoveUpdate:
+                                      (LongPressMoveUpdateDetails details) {
+                                        if (totalWidth <= 0) return;
+                                        final bool isRtl =
+                                            Directionality.of(splitCtx) ==
+                                            TextDirection.rtl;
+                                        final double dx = isRtl
+                                            ? -details.offsetFromOrigin.dx
+                                            : details.offsetFromOrigin.dx;
+                                        final double next =
+                                            (_dragStartRatio + dx / totalWidth)
+                                                .clamp(
+                                                  SettingsProvider
+                                                      .appsSplitRatioMin,
+                                                  SettingsProvider
+                                                      .appsSplitRatioMax,
+                                                )
+                                                .toDouble();
+                                        setState(() => _dragSplitRatio = next);
+                                      },
+                                  onLongPressEnd: (_) {
+                                    final double? committed = _dragSplitRatio;
+                                    setState(() {
+                                      _isDraggingSplit = false;
+                                      _dragSplitRatio = null;
+                                    });
+                                    if (committed != null) {
+                                      settingsProvider.appsSplitRatio =
+                                          committed;
+                                    }
+                                  },
+                                  onLongPressCancel: () {
+                                    if (!_isDraggingSplit &&
+                                        _dragSplitRatio == null) {
+                                      return;
+                                    }
+                                    setState(() {
+                                      _isDraggingSplit = false;
+                                      _dragSplitRatio = null;
+                                    });
+                                  },
+                                  child: Center(
+                                    child: AnimatedOpacity(
+                                      opacity: _isDraggingSplit ? 1.0 : 0.0,
+                                      duration: const Duration(
+                                        milliseconds: 150,
+                                      ),
+                                      child: Container(
+                                        width: 5,
+                                        height: 44,
+                                        decoration: BoxDecoration(
+                                          color: splitScheme.primary,
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: Colors.black.withValues(
+                                                alpha: 0.25,
+                                              ),
+                                              blurRadius: 6,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
                   ),
                 ],
               ),
@@ -8937,16 +9140,213 @@ class AppsPageState extends State<AppsPage> {
     );
   }
 
+  // ── Category quick-edit sheet ───────────────────────────────────────────────
+
+  Future<void> _showEditSingleCategorySheet(
+    BuildContext context,
+    String categoryName,
+  ) async {
+    final SettingsProvider settingsProvider = context.read<SettingsProvider>();
+    final AppsProvider appsProvider = context.read<AppsProvider>();
+    final Map<String, int> categories = Map<String, int>.from(
+      settingsProvider.categories,
+    );
+    if (!categories.containsKey(categoryName)) return;
+
+    final int initialColorInt =
+        categories[categoryName] ??
+        Theme.of(context).colorScheme.primary.toARGB32();
+    Color currentColor = Color(initialColorInt).withAlpha(255);
+    String? currentIconId = settingsProvider.categoryIcons[categoryName];
+    bool pendingDelete = false;
+    final TextEditingController nameController = TextEditingController(
+      text: categoryName,
+    );
+
+    try {
+      await showAppModalSheet<void>(
+        context: context,
+        builder: (BuildContext sheetCtx) => StatefulBuilder(
+          builder: (BuildContext sheetCtx, StateSetter setSheetState) {
+            final ThemeData theme = Theme.of(sheetCtx);
+            final String trimmedName = nameController.text.trim();
+            final bool nameCollision =
+                trimmedName.isNotEmpty &&
+                trimmedName != categoryName &&
+                categories.containsKey(trimmedName);
+            final bool canSave = trimmedName.isNotEmpty && !nameCollision;
+
+            void saveCategory() {
+              if (!canSave) return;
+              hapticSelection();
+              final Map<String, int> updatedCategories = Map<String, int>.from(
+                settingsProvider.categories,
+              );
+              final Map<String, String> updatedIcons = Map<String, String>.from(
+                settingsProvider.categoryIcons,
+              );
+              updatedCategories.remove(categoryName);
+              updatedCategories[trimmedName] = currentColor.toARGB32();
+              updatedIcons.remove(categoryName);
+              if (currentIconId != null && currentIconId!.trim().isNotEmpty) {
+                updatedIcons[trimmedName] = currentIconId!.trim();
+              }
+              settingsProvider.setCategories(
+                updatedCategories,
+                appsProvider: appsProvider,
+                categoryIcons: updatedIcons,
+              );
+              Navigator.of(sheetCtx).pop();
+            }
+
+            void deleteCategory() {
+              hapticSelection();
+              final Map<String, int> updatedCategories = Map<String, int>.from(
+                settingsProvider.categories,
+              )..remove(categoryName);
+              final Map<String, String> updatedIcons = Map<String, String>.from(
+                settingsProvider.categoryIcons,
+              )..remove(categoryName);
+              settingsProvider.setCategories(
+                updatedCategories,
+                appsProvider: appsProvider,
+                categoryIcons: updatedIcons,
+              );
+              Navigator.of(sheetCtx).pop();
+            }
+
+            return AppSheetContent(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        tr('editCategory'),
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: tr('delete'),
+                      icon: Icon(
+                        Icons.delete_outlined,
+                        color: pendingDelete
+                            ? theme.colorScheme.error
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
+                      onPressed: () {
+                        hapticSelection();
+                        setSheetState(() => pendingDelete = !pendingDelete);
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                CategoryEditorFields(
+                  nameController: nameController,
+                  color: currentColor,
+                  iconId: currentIconId,
+                  onNameChanged: (_) => setSheetState(() {}),
+                  onColorHexChanged: (String hex) {
+                    final String cleaned = hex.trim().replaceFirst('#', '');
+                    if (cleaned.length == 6) {
+                      final int? parsed = int.tryParse('FF$cleaned', radix: 16);
+                      if (parsed != null) {
+                        setSheetState(() => currentColor = Color(parsed));
+                      }
+                    }
+                  },
+                  onIconChanged: (String? nextIcon) {
+                    setSheetState(() => currentIconId = nextIcon);
+                  },
+                ),
+                if (pendingDelete) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.errorContainer.withValues(
+                        alpha: 0.4,
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          tr(
+                            'deleteCategoryConfirm',
+                            namedArgs: {'name': categoryName},
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        OverflowBar(
+                          alignment: MainAxisAlignment.end,
+                          spacing: 8,
+                          children: [
+                            TextButton(
+                              onPressed: () =>
+                                  setSheetState(() => pendingDelete = false),
+                              child: Text(tr('cancel')),
+                            ),
+                            FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: theme.colorScheme.error,
+                                foregroundColor: theme.colorScheme.onError,
+                              ),
+                              onPressed: deleteCategory,
+                              child: Text(tr('delete')),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                OverflowBar(
+                  alignment: MainAxisAlignment.end,
+                  spacing: 8,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.of(sheetCtx).pop(),
+                      child: Text(tr('cancel')),
+                    ),
+                    FilledButton(
+                      onPressed: canSave ? saveCategory : null,
+                      child: Text(tr('save')),
+                    ),
+                  ],
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    } finally {
+      nameController.dispose();
+    }
+  }
+
   // ── Folder management sheet ─────────────────────────────────────────────────
 
   Future<void> _showFolderManageSheet(
     BuildContext context, {
     bool createNewFolder = false,
     FolderCriteria? prefillCriteria,
+    String? initialEditingFolderId,
   }) async {
+    final SettingsProvider initialSettings = context.read<SettingsProvider>();
     var creatingFolder = createNewFolder;
     var newFolderInitialCriteria = prefillCriteria;
-    AppFolder? editingFolder;
+    AppFolder? editingFolder = initialEditingFolderId == null
+        ? null
+        : initialSettings.appFolders
+              .where((AppFolder f) => f.id == initialEditingFolderId)
+              .firstOrNull;
     AppFolder? folderPendingDelete;
     final appsProvider = context.read<AppsProvider>();
     final sourceProvider = SourceProvider();
@@ -10297,11 +10697,13 @@ class _CategoryChipsRow extends StatelessWidget {
     required this.categories,
     required this.categoryColors,
     this.categoryIcons = const <String, String>{},
+    this.onCategoryLongPress,
   });
 
   final List<String> categories;
   final Map<String?, int> categoryColors;
   final Map<String, String> categoryIcons;
+  final ValueChanged<String>? onCategoryLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -10363,6 +10765,9 @@ class _CategoryChipsRow extends StatelessWidget {
                 color: color,
                 iconId: categoryIcons[category],
                 state: CategoryActionChipState.plain,
+                onLongPress: onCategoryLongPress == null
+                    ? null
+                    : () => onCategoryLongPress!(category),
               );
             }).toList(),
           );
@@ -10399,6 +10804,9 @@ class _CategoryChipsRow extends StatelessWidget {
               color: color,
               iconId: categoryIcons[category],
               state: CategoryActionChipState.plain,
+              onLongPress: onCategoryLongPress == null
+                  ? null
+                  : () => onCategoryLongPress!(category),
             ),
           );
         }

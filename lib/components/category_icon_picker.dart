@@ -33,6 +33,123 @@ Future<CategoryIconSelection?> showCategoryIconPickerSheet(
   );
 }
 
+/// Compact row used in App Edit and Add App Notes cards to pick or clear a
+/// Material Symbols (rounded fill) badge icon prepended to the app's notes.
+class AppBadgePickerRow extends StatelessWidget {
+  const AppBadgePickerRow({
+    super.key,
+    required this.iconId,
+    required this.onChanged,
+  });
+
+  final String? iconId;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme colorScheme = theme.colorScheme;
+    final CategoryIconOption? selectedOption = categoryIconOptionFor(iconId);
+    final IconData? iconData = selectedOption?.icon ?? categoryIconDataFor(iconId);
+
+    return Row(
+      children: [
+        Tooltip(
+          message: tr('pickAppBadgeIcon'),
+          child: Material(
+            color: iconData != null
+                ? colorScheme.primaryContainer
+                : colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(12),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: const ValueKey<String>('app_badge_picker_button'),
+              onTap: () async {
+                hapticSelection();
+                final CategoryIconSelection? selection =
+                    await showCategoryIconPickerSheet(
+                      context,
+                      selectedIconId: iconId,
+                      title: tr('pickAppBadgeIcon'),
+                    );
+                if (selection != null) {
+                  onChanged(selection.iconId);
+                }
+              },
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: Center(
+                  child: iconData != null
+                      ? CategorySymbolIcon(
+                          icon: iconData,
+                          size: 22,
+                          color: colorScheme.onPrimaryContainer,
+                        )
+                      : Icon(
+                          Icons.add_rounded,
+                          size: 20,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () async {
+              hapticSelection();
+              final CategoryIconSelection? selection =
+                  await showCategoryIconPickerSheet(
+                    context,
+                    selectedIconId: iconId,
+                    title: tr('pickAppBadgeIcon'),
+                  );
+              if (selection != null) {
+                onChanged(selection.iconId);
+              }
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    tr('appBadge'),
+                    style: theme.textTheme.labelLarge,
+                  ),
+                  Text(
+                    selectedOption?.label ?? tr('noIcon'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (iconData != null)
+          IconButton(
+            key: const ValueKey<String>('app_badge_clear_button'),
+            tooltip: tr('noIcon'),
+            icon: const Icon(Icons.close_rounded, size: 18),
+            onPressed: () {
+              hapticSelection();
+              onChanged(null);
+            },
+          ),
+      ],
+    );
+  }
+}
+
 class _CategoryIconPickerSheet extends StatefulWidget {
   const _CategoryIconPickerSheet({
     this.selectedIconId,

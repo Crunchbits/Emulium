@@ -14,6 +14,7 @@ class AppSmoothRoundedSurface extends StatelessWidget {
     this.boxShadow = const [],
     this.clipContent = false,
     this.onTap,
+    this.onLongPress,
     this.tooltip,
   });
 
@@ -32,6 +33,7 @@ class AppSmoothRoundedSurface extends StatelessWidget {
   /// (chips, plain cards) — which is also where clipping hurt, see [build].
   final bool clipContent;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final String? tooltip;
 
   @override
@@ -42,6 +44,7 @@ class AppSmoothRoundedSurface extends StatelessWidget {
       child: InkWell(
         customBorder: RoundedRectangleBorder(borderRadius: radius),
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Padding(padding: padding, child: child),
       ),
     );

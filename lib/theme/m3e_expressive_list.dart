@@ -120,6 +120,7 @@ class M3eCollapsibleGroupHeader extends StatelessWidget {
     this.countText,
     required this.isExpanded,
     required this.onTap,
+    this.onLongPress,
     required this.collapsedRadius,
     required this.colorScheme,
     this.trailingAction,
@@ -131,6 +132,7 @@ class M3eCollapsibleGroupHeader extends StatelessWidget {
   final String? countText;
   final bool isExpanded;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
   final double collapsedRadius;
   final ColorScheme colorScheme;
   final Widget? trailingAction;
@@ -179,6 +181,7 @@ class M3eCollapsibleGroupHeader extends StatelessWidget {
         expanded: isExpanded,
         child: InkWell(
           onTap: onTap,
+          onLongPress: onLongPress,
           child: SizedBox(
             height: SettingsProvider.collapsedHeaderHeight,
             child: Center(

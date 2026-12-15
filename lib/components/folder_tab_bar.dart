@@ -47,6 +47,7 @@ class AppsFolderTabBar extends StatelessWidget {
     required this.selectedId,
     required this.onSelected,
     required this.onManageFolders,
+    this.onLongPressFolder,
     this.blur = true,
   });
 
@@ -55,7 +56,11 @@ class AppsFolderTabBar extends StatelessWidget {
   final String? selectedId;
   final ValueChanged<String?> onSelected;
   final VoidCallback onManageFolders;
+  final ValueChanged<String>? onLongPressFolder;
   final bool blur;
+
+  bool _isEditableFolderId(String? id) =>
+      id != null && id != kOnDemandFolderTabId;
 
   Widget _buildIcon(
     FolderTabEntry entry, {
@@ -123,6 +128,9 @@ class AppsFolderTabBar extends StatelessWidget {
                           final Color fg = isSelected
                               ? scheme.onPrimaryContainer
                               : scheme.onSurfaceVariant;
+                          final bool canLongPress =
+                              onLongPressFolder != null &&
+                              _isEditableFolderId(entry.id);
                           return Semantics(
                             selected: isSelected,
                             button: true,
@@ -136,6 +144,12 @@ class AppsFolderTabBar extends StatelessWidget {
                                 hapticSelection();
                                 onSelected(entry.id);
                               },
+                              onLongPress: canLongPress
+                                  ? () {
+                                      hapticLightImpact();
+                                      onLongPressFolder!(entry.id!);
+                                    }
+                                  : null,
                               child: AnimatedContainer(
                                 duration: const Duration(milliseconds: 300),
                                 curve: Curves.easeInOutCubicEmphasized,
@@ -244,6 +258,9 @@ class AppsFolderTabBar extends StatelessWidget {
                       final Color textColor = isSelected
                           ? scheme.onSurface
                           : scheme.onSurfaceVariant;
+                      final bool canLongPress =
+                          onLongPressFolder != null &&
+                          _isEditableFolderId(entry.id);
                       return Padding(
                         padding: const EdgeInsets.symmetric(vertical: 4.0),
                         child: Semantics(
@@ -259,6 +276,12 @@ class AppsFolderTabBar extends StatelessWidget {
                               hapticSelection();
                               onSelected(entry.id);
                             },
+                            onLongPress: canLongPress
+                                ? () {
+                                    hapticLightImpact();
+                                    onLongPressFolder!(entry.id!);
+                                  }
+                                : null,
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
                                 vertical: 4.0,
