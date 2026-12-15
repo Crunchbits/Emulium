@@ -1562,6 +1562,13 @@ class SettingsProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  bool get showFoldersAsTabs => prefs?.getBool('showFoldersAsTabs') ?? true;
+
+  set showFoldersAsTabs(bool value) {
+    prefs?.setBool('showFoldersAsTabs', value);
+    notifyListeners();
+  }
+
   // ── Per-folder view settings ──────────────────────────────────────────────
   // Stored as JSON maps in SharedPreferences under 'folderView_<id>'.
   // Each getter falls back to the global setting when no override is stored.

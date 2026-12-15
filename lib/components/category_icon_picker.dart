@@ -15,18 +15,20 @@ class CategoryIconSelection {
   final String? iconId;
 }
 
-/// Opens a searchable modal bottom sheet listing the built-in Google Material
-/// Symbols (rounded fill) icon library.
+/// Opens a searchable, tabbed modal bottom sheet listing the full built-in
+/// Google Material Symbols (rounded fill) icon library.
 Future<CategoryIconSelection?> showCategoryIconPickerSheet(
   BuildContext context, {
   String? selectedIconId,
   Color? accentColor,
+  String? title,
 }) {
   return showAppModalSheet<CategoryIconSelection>(
     context: context,
     builder: (BuildContext _) => _CategoryIconPickerSheet(
       selectedIconId: selectedIconId,
       accentColor: accentColor,
+      title: title,
     ),
   );
 }
@@ -35,52 +37,65 @@ class _CategoryIconPickerSheet extends StatefulWidget {
   const _CategoryIconPickerSheet({
     this.selectedIconId,
     this.accentColor,
+    this.title,
   });
 
   final String? selectedIconId;
   final Color? accentColor;
+  final String? title;
 
   @override
   State<_CategoryIconPickerSheet> createState() =>
       _CategoryIconPickerSheetState();
 }
 
-class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet> {
+class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
+    with SingleTickerProviderStateMixin {
   final TextEditingController _searchController = TextEditingController();
-  final ScrollController _scrollController = ScrollController();
+  late final List<String> _groups;
+  late final TabController _tabController;
   String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _groups = kCategoryIconGroups;
+    _tabController = TabController(length: _groups.length, vsync: this);
+  }
 
   @override
   void dispose() {
     _searchController.dispose();
-    _scrollController.dispose();
+    _tabController.dispose();
     super.dispose();
+  }
+
+  String _tabLabel(String group) {
+    if (group == kAllIconsGroup) return tr('all');
+    return group;
   }
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme colorScheme = theme.colorScheme;
-    final List<CategoryIconOption> matches = searchCategoryIcons(_query);
-
-    // Group matches while preserving catalog section order.
-    final Map<String, List<CategoryIconOption>> grouped =
-        <String, List<CategoryIconOption>>{};
-    for (final CategoryIconOption option in matches) {
-      grouped.putIfAbsent(option.group, () => <CategoryIconOption>[]).add(
-        option,
-      );
-    }
+    final bool hasQuery = _query.trim().isNotEmpty;
 
     final Color highlightBg = widget.accentColor ?? colorScheme.primary;
     final Color highlightFg = highlightBg.computeLuminance() > 0.35
         ? Colors.black87
         : Colors.white;
 
+    final Map<String, List<CategoryIconOption>> filteredByGroup =
+        <String, List<CategoryIconOption>>{
+          for (final String group in _groups)
+            group: searchCategoryIcons(_query, group: group),
+        };
+
     return AppSheetScaffold(
-      bodyScrollController: _scrollController,
-      headerPadding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-      bodyPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      expand: true,
+      headerPadding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+      bodyPadding: EdgeInsets.zero,
       header: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -89,7 +104,7 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet> {
             children: [
               Expanded(
                 child: Text(
-                  tr('pickCategoryIcon'),
+                  widget.title ?? tr('pickCategoryIcon'),
                   style: theme.textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
@@ -129,79 +144,108 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet> {
                 ),
             onChanged: (String value) => setState(() => _query = value),
           ),
+          const SizedBox(height: 8),
+          TabBar(
+            controller: _tabController,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            dividerColor: colorScheme.outlineVariant.withValues(alpha: 0.45),
+            tabs: _groups.map((String group) {
+              final String label = _tabLabel(group);
+              if (!hasQuery) return Tab(text: label);
+              final int count = filteredByGroup[group]?.length ?? 0;
+              return Tab(text: '$label ($count)');
+            }).toList(),
+          ),
         ],
       ),
-      bodyChildren: matches.isEmpty
-          ? <Widget>[
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 32),
-                child: Center(
-                  child: Text(
-                    tr('noResults'),
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
+      body: TabBarView(
+        controller: _tabController,
+        children: _groups.map((String group) {
+          final List<CategoryIconOption> matches =
+              filteredByGroup[group] ?? const <CategoryIconOption>[];
+          return _IconPickerGridTab(
+            key: PageStorageKey<String>('icon-picker-tab-$group'),
+            matches: matches,
+            selectedIconId: widget.selectedIconId,
+            highlightBg: highlightBg,
+            highlightFg: highlightFg,
+          );
+        }).toList(),
+      ),
+    );
+  }
+}
+
+class _IconPickerGridTab extends StatelessWidget {
+  const _IconPickerGridTab({
+    super.key,
+    required this.matches,
+    required this.selectedIconId,
+    required this.highlightBg,
+    required this.highlightFg,
+  });
+
+  final List<CategoryIconOption> matches;
+  final String? selectedIconId;
+  final Color highlightBg;
+  final Color highlightFg;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme colorScheme = theme.colorScheme;
+
+    if (matches.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
+          child: Text(
+            tr('noResults'),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return GridView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 56,
+        mainAxisSpacing: 8,
+        crossAxisSpacing: 8,
+      ),
+      itemCount: matches.length,
+      itemBuilder: (BuildContext context, int index) {
+        final CategoryIconOption option = matches[index];
+        final bool isSelected = selectedIconId == option.id;
+        return Tooltip(
+          message: option.label,
+          child: Material(
+            color: isSelected
+                ? highlightBg
+                : colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(12),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () {
+                hapticSelection();
+                Navigator.pop(context, CategoryIconSelection(option.id));
+              },
+              child: Center(
+                child: CategorySymbolIcon(
+                  icon: option.icon,
+                  size: 24,
+                  color: isSelected ? highlightFg : colorScheme.onSurface,
+                  semanticLabel: option.label,
                 ),
               ),
-            ]
-          : <Widget>[
-              for (final MapEntry<String, List<CategoryIconOption>> entry
-                  in grouped.entries) ...[
-                Padding(
-                  padding: const EdgeInsets.only(top: 8, bottom: 8),
-                  child: Text(
-                    entry.key,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: entry.value.map((CategoryIconOption option) {
-                    final bool isSelected = widget.selectedIconId == option.id;
-                    return Tooltip(
-                      message: option.label,
-                      child: Material(
-                        color: isSelected
-                            ? highlightBg
-                            : colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(12),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: () {
-                            hapticSelection();
-                            Navigator.pop(
-                              context,
-                              CategoryIconSelection(option.id),
-                            );
-                          },
-                          child: SizedBox(
-                            width: 48,
-                            height: 48,
-                            child: Center(
-                              child: CategorySymbolIcon(
-                                icon: option.icon,
-                                size: 24,
-                                color: isSelected
-                                    ? highlightFg
-                                    : colorScheme.onSurface,
-                                semanticLabel: option.label,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 8),
-              ],
-            ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -882,15 +882,25 @@ extension AppsProviderImportExport on AppsProvider {
     }
 
     // Match each backup folder to an existing one by name, else schedule it.
+    bool foldersUpdated = false;
     backupFolderIdToName.forEach((backupId, name) {
-      AppFolder? match;
-      for (final f in existingFolders) {
-        if (f.name.trim().toLowerCase() == name.trim().toLowerCase()) {
-          match = f;
+      int matchIndex = -1;
+      for (int i = 0; i < existingFolders.length; i++) {
+        if (existingFolders[i].name.trim().toLowerCase() ==
+            name.trim().toLowerCase()) {
+          matchIndex = i;
           break;
         }
       }
-      if (match != null) {
+      if (matchIndex >= 0) {
+        final AppFolder match = existingFolders[matchIndex];
+        final String? importedIconId = backupFolders[backupId]?.iconId;
+        if (importedIconId != null &&
+            importedIconId.isNotEmpty &&
+            match.iconId != importedIconId) {
+          existingFolders[matchIndex] = match.copyWith(iconId: importedIconId);
+          foldersUpdated = true;
+        }
         backupIdToTargetId[backupId] = match.id;
       } else {
         final AppFolder targetFolder =
@@ -899,7 +909,7 @@ extension AppsProviderImportExport on AppsProvider {
         backupIdToTargetId[backupId] = backupId;
       }
     });
-    if (foldersToCreate.isNotEmpty) {
+    if (foldersToCreate.isNotEmpty || foldersUpdated) {
       existingFolders.addAll(foldersToCreate);
       settingsProvider.appFolders = existingFolders;
     }
@@ -1046,6 +1056,7 @@ const Set<String> obtainXOnlySettingKeys = {
   'folderCriteriaMigrationVersion',
   'collapsedGroups',
   'showFolderedAppsOnMainPage',
+  'showFoldersAsTabs',
   'groupNonInstalledSeparately',
   'groupTrackOnlySeparately',
   'groupUpdatesSeparately',

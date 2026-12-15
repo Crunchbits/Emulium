@@ -1,8 +1,16 @@
 import 'package:flutter/widgets.dart';
+import 'package:material_symbols_icons/material_symbols_metadata.dart' as ms_meta;
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:obtainium/utils/material_symbols_rounded_map.dart';
+
+/// Synthetic first tab label in the icon picker showing the entire library.
+const String kAllIconsGroup = 'All';
+
+/// Default rounded Material Symbol shown for folders without a custom icon.
+const IconData kDefaultFolderIcon = Symbols.folder_rounded;
 
 /// A built-in Google Material Symbols (rounded fill) icon available for
-/// category tags.
+/// category tags and folders.
 class CategoryIconOption {
   const CategoryIconOption({
     required this.id,
@@ -10,6 +18,8 @@ class CategoryIconOption {
     required this.icon,
     required this.group,
     this.keywords = const <String>[],
+    this.popularity = 0,
+    this.searchCorpus,
   });
 
   /// Stable Material Symbols name persisted in settings and backups
@@ -20,24 +30,48 @@ class CategoryIconOption {
   final String label;
 
   /// Compile-time constant rounded Material Symbol [IconData] so Flutter's
-  /// icon tree-shaker retains only the built-in catalog glyphs in release APKs.
+  /// icon tree-shaker retains only `MaterialSymbolsRounded.ttf` in release APKs.
   final IconData icon;
 
-  /// Section title in the icon picker.
+  /// Official Google Material Symbols category tab name.
   final String group;
 
   /// Extra terms matched when searching in the icon picker.
   final List<String> keywords;
 
+  /// Popularity score from Google Material Symbols metadata (higher = shown earlier).
+  final int popularity;
+
+  /// Optional pre-lowercased search text for fast keystroke filtering.
+  final String? searchCorpus;
+
   bool matchesQuery(String normalizedQuery) {
     if (normalizedQuery.isEmpty) return true;
-    if (label.toLowerCase().contains(normalizedQuery)) return true;
-    if (id.toLowerCase().contains(normalizedQuery)) return true;
-    if (group.toLowerCase().contains(normalizedQuery)) return true;
-    for (final String keyword in keywords) {
-      if (keyword.toLowerCase().contains(normalizedQuery)) return true;
+    final List<String> tokens = normalizedQuery
+        .split(RegExp(r'\s+'))
+        .where((String t) => t.isNotEmpty)
+        .toList(growable: false);
+    if (tokens.isEmpty) return true;
+    final String corpus = searchCorpus ?? _buildSearchCorpus();
+    for (final String token in tokens) {
+      if (!corpus.contains(token)) return false;
     }
-    return false;
+    return true;
+  }
+
+  String _buildSearchCorpus() {
+    final StringBuffer buffer = StringBuffer()
+      ..write(label.toLowerCase())
+      ..write(' ')
+      ..write(id.toLowerCase())
+      ..write(' ')
+      ..write(group.toLowerCase());
+    for (final String keyword in keywords) {
+      buffer
+        ..write(' ')
+        ..write(keyword.toLowerCase());
+    }
+    return buffer.toString();
   }
 }
 
@@ -71,1563 +105,190 @@ class CategorySymbolIcon extends StatelessWidget {
   }
 }
 
-/// Curated built-in library of Google Material Symbols (rounded fill) icons
-/// covering common Android app categories and organization themes.
-const List<CategoryIconOption> kCategoryIconOptions = <CategoryIconOption>[
-  // ── General & Organization ──────────────────────────────────────────────
-  CategoryIconOption(
-    id: 'star',
-    label: 'Star',
-    icon: Symbols.star_rounded,
-    group: 'General',
-    keywords: ['favorite', 'top', 'best'],
-  ),
-  CategoryIconOption(
-    id: 'favorite',
-    label: 'Heart',
-    icon: Symbols.favorite_rounded,
-    group: 'General',
-    keywords: ['love', 'like', 'favorite'],
-  ),
-  CategoryIconOption(
-    id: 'bookmark',
-    label: 'Bookmark',
-    icon: Symbols.bookmark_rounded,
-    group: 'General',
-    keywords: ['saved', 'later'],
-  ),
-  CategoryIconOption(
-    id: 'label',
-    label: 'Label',
-    icon: Symbols.label_rounded,
-    group: 'General',
-    keywords: ['tag', 'category'],
-  ),
-  CategoryIconOption(
-    id: 'sell',
-    label: 'Tag',
-    icon: Symbols.sell_rounded,
-    group: 'General',
-    keywords: ['price', 'label'],
-  ),
-  CategoryIconOption(
-    id: 'folder',
-    label: 'Folder',
-    icon: Symbols.folder_rounded,
-    group: 'General',
-    keywords: ['files', 'directory'],
-  ),
-  CategoryIconOption(
-    id: 'apps',
-    label: 'Apps',
-    icon: Symbols.apps_rounded,
-    group: 'General',
-    keywords: ['grid', 'launcher', 'all'],
-  ),
-  CategoryIconOption(
-    id: 'category',
-    label: 'Category',
-    icon: Symbols.category_rounded,
-    group: 'General',
-    keywords: ['shapes', 'misc', 'other'],
-  ),
-  CategoryIconOption(
-    id: 'interests',
-    label: 'Interests',
-    icon: Symbols.interests_rounded,
-    group: 'General',
-    keywords: ['hobbies', 'icons', 'misc'],
-  ),
-  CategoryIconOption(
-    id: 'dashboard',
-    label: 'Dashboard',
-    icon: Symbols.dashboard_rounded,
-    group: 'General',
-    keywords: ['widgets', 'layout'],
-  ),
-  CategoryIconOption(
-    id: 'push_pin',
-    label: 'Pin',
-    icon: Symbols.push_pin_rounded,
-    group: 'General',
-    keywords: ['pinned', 'important'],
-  ),
-  CategoryIconOption(
-    id: 'flag',
-    label: 'Flag',
-    icon: Symbols.flag_rounded,
-    group: 'General',
-    keywords: ['mark', 'priority'],
-  ),
-  CategoryIconOption(
-    id: 'bolt',
-    label: 'Bolt',
-    icon: Symbols.bolt_rounded,
-    group: 'General',
-    keywords: ['fast', 'power', 'energy', 'quick'],
-  ),
-  CategoryIconOption(
-    id: 'auto_awesome',
-    label: 'Sparkles',
-    icon: Symbols.auto_awesome_rounded,
-    group: 'General',
-    keywords: ['ai', 'magic', 'featured'],
-  ),
-  CategoryIconOption(
-    id: 'verified',
-    label: 'Verified',
-    icon: Symbols.verified_rounded,
-    group: 'General',
-    keywords: ['official', 'trusted', 'check'],
-  ),
-  CategoryIconOption(
-    id: 'workspace_premium',
-    label: 'Premium',
-    icon: Symbols.workspace_premium_rounded,
-    group: 'General',
-    keywords: ['pro', 'paid', 'badge', 'ribbon'],
-  ),
-  CategoryIconOption(
-    id: 'emoji_events',
-    label: 'Trophy',
-    icon: Symbols.emoji_events_rounded,
-    group: 'General',
-    keywords: ['award', 'winner', 'sports'],
-  ),
-  CategoryIconOption(
-    id: 'celebration',
-    label: 'Celebration',
-    icon: Symbols.celebration_rounded,
-    group: 'General',
-    keywords: ['party', 'event', 'fun'],
-  ),
-  CategoryIconOption(
-    id: 'palette',
-    label: 'Palette',
-    icon: Symbols.palette_rounded,
-    group: 'General',
-    keywords: ['theme', 'design', 'art', 'color', 'customization'],
-  ),
-  CategoryIconOption(
-    id: 'brush',
-    label: 'Brush',
-    icon: Symbols.brush_rounded,
-    group: 'General',
-    keywords: ['paint', 'draw', 'art', 'theme'],
-  ),
+String _normalizeGroupLabel(String rawCategory) {
+  switch (rawCategory) {
+    case 'Audio&Video':
+      return 'Audio & Video';
+    case 'UI actions':
+      return 'UI Actions';
+    default:
+      return rawCategory;
+  }
+}
 
-  // ── Media & Entertainment ───────────────────────────────────────────────
-  CategoryIconOption(
-    id: 'music_note',
-    label: 'Music',
-    icon: Symbols.music_note_rounded,
-    group: 'Media',
-    keywords: ['audio', 'song', 'player'],
-  ),
-  CategoryIconOption(
-    id: 'headphones',
-    label: 'Headphones',
-    icon: Symbols.headphones_rounded,
-    group: 'Media',
-    keywords: ['audio', 'music', 'listen'],
-  ),
-  CategoryIconOption(
-    id: 'album',
-    label: 'Album',
-    icon: Symbols.album_rounded,
-    group: 'Media',
-    keywords: ['disc', 'music', 'vinyl'],
-  ),
-  CategoryIconOption(
-    id: 'podcasts',
-    label: 'Podcasts',
-    icon: Symbols.podcasts_rounded,
-    group: 'Media',
-    keywords: ['audio', 'broadcast', 'talk'],
-  ),
-  CategoryIconOption(
-    id: 'radio',
-    label: 'Radio',
-    icon: Symbols.radio_rounded,
-    group: 'Media',
-    keywords: ['fm', 'stream', 'audio'],
-  ),
-  CategoryIconOption(
-    id: 'mic',
-    label: 'Microphone',
-    icon: Symbols.mic_rounded,
-    group: 'Media',
-    keywords: ['record', 'voice', 'audio'],
-  ),
-  CategoryIconOption(
-    id: 'volume_up',
-    label: 'Sound',
-    icon: Symbols.volume_up_rounded,
-    group: 'Media',
-    keywords: ['speaker', 'audio', 'volume'],
-  ),
-  CategoryIconOption(
-    id: 'equalizer',
-    label: 'Equalizer',
-    icon: Symbols.equalizer_rounded,
-    group: 'Media',
-    keywords: ['audio', 'eq', 'music', 'sound'],
-  ),
-  CategoryIconOption(
-    id: 'graphic_eq',
-    label: 'Waveform',
-    icon: Symbols.graphic_eq_rounded,
-    group: 'Media',
-    keywords: ['audio', 'voice', 'sound'],
-  ),
-  CategoryIconOption(
-    id: 'play_circle',
-    label: 'Play',
-    icon: Symbols.play_circle_rounded,
-    group: 'Media',
-    keywords: ['video', 'stream', 'youtube', 'media'],
-  ),
-  CategoryIconOption(
-    id: 'movie',
-    label: 'Movie',
-    icon: Symbols.movie_rounded,
-    group: 'Media',
-    keywords: ['film', 'cinema', 'video'],
-  ),
-  CategoryIconOption(
-    id: 'tv',
-    label: 'TV',
-    icon: Symbols.tv_rounded,
-    group: 'Media',
-    keywords: ['television', 'watch', 'streaming', 'iptv'],
-  ),
-  CategoryIconOption(
-    id: 'live_tv',
-    label: 'Live TV',
-    icon: Symbols.live_tv_rounded,
-    group: 'Media',
-    keywords: ['stream', 'broadcast', 'video'],
-  ),
-  CategoryIconOption(
-    id: 'theaters',
-    label: 'Theaters',
-    icon: Symbols.theaters_rounded,
-    group: 'Media',
-    keywords: ['cinema', 'film', 'movies'],
-  ),
-  CategoryIconOption(
-    id: 'video_library',
-    label: 'Video Library',
-    icon: Symbols.video_library_rounded,
-    group: 'Media',
-    keywords: ['videos', 'playlist', 'media'],
-  ),
-  CategoryIconOption(
-    id: 'photo_camera',
-    label: 'Camera',
-    icon: Symbols.photo_camera_rounded,
-    group: 'Media',
-    keywords: ['photo', 'gcam', 'picture'],
-  ),
-  CategoryIconOption(
-    id: 'photo_library',
-    label: 'Gallery',
-    icon: Symbols.photo_library_rounded,
-    group: 'Media',
-    keywords: ['photos', 'images', 'pictures'],
-  ),
-  CategoryIconOption(
-    id: 'image',
-    label: 'Image',
-    icon: Symbols.image_rounded,
-    group: 'Media',
-    keywords: ['photo', 'wallpaper', 'picture'],
-  ),
-  CategoryIconOption(
-    id: 'slideshow',
-    label: 'Slideshow',
-    icon: Symbols.slideshow_rounded,
-    group: 'Media',
-    keywords: ['presentation', 'video', 'media'],
-  ),
-  CategoryIconOption(
-    id: 'animation',
-    label: 'Animation',
-    icon: Symbols.animation_rounded,
-    group: 'Media',
-    keywords: ['anime', 'motion', 'gif'],
-  ),
+String _humanizeIconName(String rawName) {
+  final List<String> words = rawName
+      .split('_')
+      .where((String part) => part.isNotEmpty)
+      .toList(growable: false);
+  if (words.isEmpty) return rawName;
+  return words
+      .map(
+        (String word) => word.length == 1
+            ? word.toUpperCase()
+            : '${word[0].toUpperCase()}${word.substring(1)}',
+      )
+      .join(' ');
+}
 
-  // ── Games & Emulation ───────────────────────────────────────────────────
-  CategoryIconOption(
-    id: 'sports_esports',
-    label: 'Gamepad',
-    icon: Symbols.sports_esports_rounded,
-    group: 'Games',
-    keywords: ['gaming', 'controller', 'emulator', 'play'],
-  ),
-  CategoryIconOption(
-    id: 'videogame_asset',
-    label: 'Console',
-    icon: Symbols.videogame_asset_rounded,
-    group: 'Games',
-    keywords: ['game', 'retro', 'emulator', 'controller'],
-  ),
-  CategoryIconOption(
-    id: 'stadia_controller',
-    label: 'Controller',
-    icon: Symbols.stadia_controller_rounded,
-    group: 'Games',
-    keywords: ['game', 'cloud gaming', 'play'],
-  ),
-  CategoryIconOption(
-    id: 'joystick',
-    label: 'Joystick',
-    icon: Symbols.joystick_rounded,
-    group: 'Games',
-    keywords: ['arcade', 'retro', 'emulator'],
-  ),
-  CategoryIconOption(
-    id: 'casino',
-    label: 'Dice',
-    icon: Symbols.casino_rounded,
-    group: 'Games',
-    keywords: ['board', 'tabletop', 'random'],
-  ),
-  CategoryIconOption(
-    id: 'chess',
-    label: 'Chess',
-    icon: Symbols.chess_rounded,
-    group: 'Games',
-    keywords: ['strategy', 'board', 'puzzle'],
-  ),
-  CategoryIconOption(
-    id: 'swords',
-    label: 'Swords',
-    icon: Symbols.swords_rounded,
-    group: 'Games',
-    keywords: ['rpg', 'action', 'battle'],
-  ),
-  CategoryIconOption(
-    id: 'trophy',
-    label: 'Cup',
-    icon: Symbols.trophy_rounded,
-    group: 'Games',
-    keywords: ['achievements', 'leaderboard', 'sports'],
-  ),
-  CategoryIconOption(
-    id: 'extension',
-    label: 'Puzzle',
-    icon: Symbols.extension_rounded,
-    group: 'Games',
-    keywords: ['plugin', 'addon', 'module', 'mod'],
-  ),
-  CategoryIconOption(
-    id: 'toys',
-    label: 'Toys',
-    icon: Symbols.toys_rounded,
-    group: 'Games',
-    keywords: ['kids', 'fun', 'play'],
-  ),
-  CategoryIconOption(
-    id: 'smart_toy',
-    label: 'Robot',
-    icon: Symbols.smart_toy_rounded,
-    group: 'Games',
-    keywords: ['ai', 'bot', 'automation'],
-  ),
-  CategoryIconOption(
-    id: 'rocket_launch',
-    label: 'Rocket',
-    icon: Symbols.rocket_launch_rounded,
-    group: 'Games',
-    keywords: ['launcher', 'boost', 'space', 'beta'],
-  ),
+List<CategoryIconOption> _buildCatalog() {
+  final List<String> rawCategories = ms_meta.categoryMap;
+  final List<String> rawTags = ms_meta.tagMap;
+  final Map<String, ms_meta.SymbolsMetadata> metadataMap = ms_meta.iconMap;
 
-  // ── Communication & Social ──────────────────────────────────────────────
-  CategoryIconOption(
-    id: 'chat',
-    label: 'Chat',
-    icon: Symbols.chat_rounded,
-    group: 'Social',
-    keywords: ['messaging', 'sms', 'im', 'talk'],
-  ),
-  CategoryIconOption(
-    id: 'forum',
-    label: 'Forum',
-    icon: Symbols.forum_rounded,
-    group: 'Social',
-    keywords: ['community', 'reddit', 'lemmy', 'discussion'],
-  ),
-  CategoryIconOption(
-    id: 'mail',
-    label: 'Mail',
-    icon: Symbols.mail_rounded,
-    group: 'Social',
-    keywords: ['email', 'inbox', 'letter'],
-  ),
-  CategoryIconOption(
-    id: 'alternate_email',
-    label: 'At Sign',
-    icon: Symbols.alternate_email_rounded,
-    group: 'Social',
-    keywords: ['email', 'fediverse', 'mastodon', 'social'],
-  ),
-  CategoryIconOption(
-    id: 'call',
-    label: 'Phone',
-    icon: Symbols.call_rounded,
-    group: 'Social',
-    keywords: ['dialer', 'voice', 'voip'],
-  ),
-  CategoryIconOption(
-    id: 'voice_chat',
-    label: 'Video Call',
-    icon: Symbols.voice_chat_rounded,
-    group: 'Social',
-    keywords: ['meeting', 'conference', 'call'],
-  ),
-  CategoryIconOption(
-    id: 'groups',
-    label: 'Groups',
-    icon: Symbols.groups_rounded,
-    group: 'Social',
-    keywords: ['community', 'social', 'people', 'team'],
-  ),
-  CategoryIconOption(
-    id: 'person',
-    label: 'Person',
-    icon: Symbols.person_rounded,
-    group: 'Social',
-    keywords: ['personal', 'profile', 'user'],
-  ),
-  CategoryIconOption(
-    id: 'contacts',
-    label: 'Contacts',
-    icon: Symbols.contacts_rounded,
-    group: 'Social',
-    keywords: ['people', 'address book'],
-  ),
-  CategoryIconOption(
-    id: 'share',
-    label: 'Share',
-    icon: Symbols.share_rounded,
-    group: 'Social',
-    keywords: ['transfer', 'send', 'network'],
-  ),
-  CategoryIconOption(
-    id: 'send',
-    label: 'Send',
-    icon: Symbols.send_rounded,
-    group: 'Social',
-    keywords: ['telegram', 'message', 'paper plane'],
-  ),
-  CategoryIconOption(
-    id: 'public',
-    label: 'Globe',
-    icon: Symbols.public_rounded,
-    group: 'Social',
-    keywords: ['web', 'browser', 'internet', 'world'],
-  ),
-  CategoryIconOption(
-    id: 'language',
-    label: 'Web',
-    icon: Symbols.language_rounded,
-    group: 'Social',
-    keywords: ['browser', 'internet', 'locale', 'world'],
-  ),
-  CategoryIconOption(
-    id: 'rss_feed',
-    label: 'RSS Feed',
-    icon: Symbols.rss_feed_rounded,
-    group: 'Social',
-    keywords: ['news', 'feeds', 'reader', 'blog'],
-  ),
-  CategoryIconOption(
-    id: 'campaign',
-    label: 'Megaphone',
-    icon: Symbols.campaign_rounded,
-    group: 'Social',
-    keywords: ['announcements', 'news', 'updates'],
-  ),
-  CategoryIconOption(
-    id: 'notifications',
-    label: 'Bell',
-    icon: Symbols.notifications_rounded,
-    group: 'Social',
-    keywords: ['alerts', 'reminders'],
-  ),
+  final List<CategoryIconOption> options = <CategoryIconOption>[];
 
-  // ── Productivity & Office ───────────────────────────────────────────────
-  CategoryIconOption(
-    id: 'work',
-    label: 'Work',
-    icon: Symbols.work_rounded,
-    group: 'Productivity',
-    keywords: ['office', 'job', 'business', 'briefcase'],
-  ),
-  CategoryIconOption(
-    id: 'task_alt',
-    label: 'Tasks',
-    icon: Symbols.task_alt_rounded,
-    group: 'Productivity',
-    keywords: ['todo', 'done', 'check'],
-  ),
-  CategoryIconOption(
-    id: 'checklist',
-    label: 'Checklist',
-    icon: Symbols.checklist_rounded,
-    group: 'Productivity',
-    keywords: ['todo', 'list', 'tasks'],
-  ),
-  CategoryIconOption(
-    id: 'edit_note',
-    label: 'Notes',
-    icon: Symbols.edit_note_rounded,
-    group: 'Productivity',
-    keywords: ['markdown', 'memo', 'writing', 'journal'],
-  ),
-  CategoryIconOption(
-    id: 'description',
-    label: 'Document',
-    icon: Symbols.description_rounded,
-    group: 'Productivity',
-    keywords: ['pdf', 'docs', 'text', 'file'],
-  ),
-  CategoryIconOption(
-    id: 'calendar_month',
-    label: 'Calendar',
-    icon: Symbols.calendar_month_rounded,
-    group: 'Productivity',
-    keywords: ['schedule', 'events', 'date'],
-  ),
-  CategoryIconOption(
-    id: 'schedule',
-    label: 'Clock',
-    icon: Symbols.schedule_rounded,
-    group: 'Productivity',
-    keywords: ['time', 'watch', 'routine'],
-  ),
-  CategoryIconOption(
-    id: 'alarm',
-    label: 'Alarm',
-    icon: Symbols.alarm_rounded,
-    group: 'Productivity',
-    keywords: ['clock', 'reminder', 'wake'],
-  ),
-  CategoryIconOption(
-    id: 'timer',
-    label: 'Timer',
-    icon: Symbols.timer_rounded,
-    group: 'Productivity',
-    keywords: ['pomodoro', 'stopwatch', 'focus'],
-  ),
-  CategoryIconOption(
-    id: 'folder_open',
-    label: 'Files',
-    icon: Symbols.folder_open_rounded,
-    group: 'Productivity',
-    keywords: ['manager', 'explorer', 'storage'],
-  ),
-  CategoryIconOption(
-    id: 'cloud',
-    label: 'Cloud',
-    icon: Symbols.cloud_rounded,
-    group: 'Productivity',
-    keywords: ['sync', 'backup', 'drive', 'nextcloud'],
-  ),
-  CategoryIconOption(
-    id: 'cloud_done',
-    label: 'Backup',
-    icon: Symbols.cloud_done_rounded,
-    group: 'Productivity',
-    keywords: ['cloud', 'sync', 'saved'],
-  ),
-  CategoryIconOption(
-    id: 'calculate',
-    label: 'Calculator',
-    icon: Symbols.calculate_rounded,
-    group: 'Productivity',
-    keywords: ['math', 'numbers', 'converter'],
-  ),
-  CategoryIconOption(
-    id: 'translate',
-    label: 'Translate',
-    icon: Symbols.translate_rounded,
-    group: 'Productivity',
-    keywords: ['language', 'dictionary'],
-  ),
-  CategoryIconOption(
-    id: 'draw',
-    label: 'Draw',
-    icon: Symbols.draw_rounded,
-    group: 'Productivity',
-    keywords: ['sketch', 'stylus', 'pen', 'note'],
-  ),
-  CategoryIconOption(
-    id: 'print',
-    label: 'Print',
-    icon: Symbols.print_rounded,
-    group: 'Productivity',
-    keywords: ['printer', 'document'],
-  ),
-  CategoryIconOption(
-    id: 'scanner',
-    label: 'Scanner',
-    icon: Symbols.scanner_rounded,
-    group: 'Productivity',
-    keywords: ['scan', 'ocr', 'pdf'],
-  ),
-  CategoryIconOption(
-    id: 'archive',
-    label: 'Archive',
-    icon: Symbols.archive_rounded,
-    group: 'Productivity',
-    keywords: ['zip', 'box', 'storage'],
-  ),
-  CategoryIconOption(
-    id: 'inventory_2',
-    label: 'Package',
-    icon: Symbols.inventory_2_rounded,
-    group: 'Productivity',
-    keywords: ['box', 'inventory', 'delivery'],
-  ),
+  kMaterialSymbolsRoundedIcons.forEach((String id, IconData icon) {
+    final ms_meta.SymbolsMetadata? meta = metadataMap[id];
+    String group = 'Others';
+    if (meta != null && meta.categories.isNotEmpty) {
+      final int catIndex = meta.categories.first;
+      if (catIndex >= 0 && catIndex < rawCategories.length) {
+        group = _normalizeGroupLabel(rawCategories[catIndex]);
+      }
+    }
 
-  // ── Tools & Utilities ───────────────────────────────────────────────────
-  CategoryIconOption(
-    id: 'build',
-    label: 'Wrench',
-    icon: Symbols.build_rounded,
-    group: 'Tools',
-    keywords: ['tools', 'utilities', 'fix', 'tweak'],
-  ),
-  CategoryIconOption(
-    id: 'construction',
-    label: 'Tools',
-    icon: Symbols.construction_rounded,
-    group: 'Tools',
-    keywords: ['utility', 'repair', 'diy'],
-  ),
-  CategoryIconOption(
-    id: 'handyman',
-    label: 'Handyman',
-    icon: Symbols.handyman_rounded,
-    group: 'Tools',
-    keywords: ['toolbox', 'utilities'],
-  ),
-  CategoryIconOption(
-    id: 'tune',
-    label: 'Sliders',
-    icon: Symbols.tune_rounded,
-    group: 'Tools',
-    keywords: ['tweaks', 'controls', 'customize'],
-  ),
-  CategoryIconOption(
-    id: 'settings',
-    label: 'Settings',
-    icon: Symbols.settings_rounded,
-    group: 'Tools',
-    keywords: ['system', 'config', 'gear'],
-  ),
-  CategoryIconOption(
-    id: 'widgets',
-    label: 'Widgets',
-    icon: Symbols.widgets_rounded,
-    group: 'Tools',
-    keywords: ['home screen', 'modules'],
-  ),
-  CategoryIconOption(
-    id: 'search',
-    label: 'Search',
-    icon: Symbols.search_rounded,
-    group: 'Tools',
-    keywords: ['find', 'lookup', 'browser'],
-  ),
-  CategoryIconOption(
-    id: 'qr_code_scanner',
-    label: 'QR Scanner',
-    icon: Symbols.qr_code_scanner_rounded,
-    group: 'Tools',
-    keywords: ['barcode', 'scan'],
-  ),
-  CategoryIconOption(
-    id: 'download',
-    label: 'Download',
-    icon: Symbols.download_rounded,
-    group: 'Tools',
-    keywords: ['downloader', 'torrent', 'store'],
-  ),
-  CategoryIconOption(
-    id: 'upload',
-    label: 'Upload',
-    icon: Symbols.upload_rounded,
-    group: 'Tools',
-    keywords: ['share', 'sync', 'transfer'],
-  ),
-  CategoryIconOption(
-    id: 'sync',
-    label: 'Sync',
-    icon: Symbols.sync_rounded,
-    group: 'Tools',
-    keywords: ['syncthing', 'backup', 'refresh'],
-  ),
-  CategoryIconOption(
-    id: 'speed',
-    label: 'Speed',
-    icon: Symbols.speed_rounded,
-    group: 'Tools',
-    keywords: ['benchmark', 'performance', 'network'],
-  ),
-  CategoryIconOption(
-    id: 'memory',
-    label: 'Chip',
-    icon: Symbols.memory_rounded,
-    group: 'Tools',
-    keywords: ['cpu', 'hardware', 'ram', 'system'],
-  ),
-  CategoryIconOption(
-    id: 'storage',
-    label: 'Storage',
-    icon: Symbols.storage_rounded,
-    group: 'Tools',
-    keywords: ['disk', 'server', 'drive'],
-  ),
-  CategoryIconOption(
-    id: 'battery_charging_full',
-    label: 'Battery',
-    icon: Symbols.battery_charging_full_rounded,
-    group: 'Tools',
-    keywords: ['power', 'charge', 'energy'],
-  ),
-  CategoryIconOption(
-    id: 'wifi',
-    label: 'Wi-Fi',
-    icon: Symbols.wifi_rounded,
-    group: 'Tools',
-    keywords: ['network', 'internet', 'wireless'],
-  ),
-  CategoryIconOption(
-    id: 'bluetooth',
-    label: 'Bluetooth',
-    icon: Symbols.bluetooth_rounded,
-    group: 'Tools',
-    keywords: ['wireless', 'devices', 'audio'],
-  ),
-  CategoryIconOption(
-    id: 'nfc',
-    label: 'NFC',
-    icon: Symbols.nfc_rounded,
-    group: 'Tools',
-    keywords: ['tap', 'card', 'wireless'],
-  ),
-  CategoryIconOption(
-    id: 'usb',
-    label: 'USB',
-    icon: Symbols.usb_rounded,
-    group: 'Tools',
-    keywords: ['cable', 'otg', 'transfer'],
-  ),
-  CategoryIconOption(
-    id: 'cast',
-    label: 'Cast',
-    icon: Symbols.cast_rounded,
-    group: 'Tools',
-    keywords: ['chromecast', 'mirror', 'tv'],
-  ),
-  CategoryIconOption(
-    id: 'screen_share',
-    label: 'Screen Share',
-    icon: Symbols.screen_share_rounded,
-    group: 'Tools',
-    keywords: ['remote', 'desktop', 'vnc', 'mirror'],
-  ),
-  CategoryIconOption(
-    id: 'cleaning_services',
-    label: 'Cleaner',
-    icon: Symbols.cleaning_services_rounded,
-    group: 'Tools',
-    keywords: ['clean', 'cache', 'sd maid'],
-  ),
-  CategoryIconOption(
-    id: 'flashlight_on',
-    label: 'Flashlight',
-    icon: Symbols.flashlight_on_rounded,
-    group: 'Tools',
-    keywords: ['torch', 'light', 'utility'],
-  ),
+    final String displaySource =
+        (meta?.originalName != null && meta!.originalName!.isNotEmpty)
+        ? meta.originalName!
+        : id;
+    final String label = _humanizeIconName(displaySource);
 
-  // ── Developer & Tech ────────────────────────────────────────────────────
-  CategoryIconOption(
-    id: 'code',
-    label: 'Code',
-    icon: Symbols.code_rounded,
-    group: 'Developer',
-    keywords: ['dev', 'programming', 'git', 'foss', 'open source'],
-  ),
-  CategoryIconOption(
-    id: 'terminal',
-    label: 'Terminal',
-    icon: Symbols.terminal_rounded,
-    group: 'Developer',
-    keywords: ['shell', 'termux', 'ssh', 'cli', 'linux'],
-  ),
-  CategoryIconOption(
-    id: 'bug_report',
-    label: 'Debug',
-    icon: Symbols.bug_report_rounded,
-    group: 'Developer',
-    keywords: ['testing', 'beta', 'nightly', 'issues'],
-  ),
-  CategoryIconOption(
-    id: 'developer_mode',
-    label: 'Developer',
-    icon: Symbols.developer_mode_rounded,
-    group: 'Developer',
-    keywords: ['android', 'sdk', 'debug'],
-  ),
-  CategoryIconOption(
-    id: 'data_object',
-    label: 'JSON / Data',
-    icon: Symbols.data_object_rounded,
-    group: 'Developer',
-    keywords: ['code', 'api', 'script'],
-  ),
-  CategoryIconOption(
-    id: 'dns',
-    label: 'Server / DNS',
-    icon: Symbols.dns_rounded,
-    group: 'Developer',
-    keywords: ['selfhost', 'homelab', 'adblock', 'network'],
-  ),
-  CategoryIconOption(
-    id: 'database',
-    label: 'Database',
-    icon: Symbols.database_rounded,
-    group: 'Developer',
-    keywords: ['sql', 'storage', 'server', 'data'],
-  ),
-  CategoryIconOption(
-    id: 'api',
-    label: 'API',
-    icon: Symbols.api_rounded,
-    group: 'Developer',
-    keywords: ['integration', 'dev', 'webhook'],
-  ),
-  CategoryIconOption(
-    id: 'hub',
-    label: 'Network Hub',
-    icon: Symbols.hub_rounded,
-    group: 'Developer',
-    keywords: ['mesh', 'tailscale', 'nodes', 'network'],
-  ),
-  CategoryIconOption(
-    id: 'router',
-    label: 'Router',
-    icon: Symbols.router_rounded,
-    group: 'Developer',
-    keywords: ['network', 'wifi', 'homelab'],
-  ),
-  CategoryIconOption(
-    id: 'adb',
-    label: 'ADB',
-    icon: Symbols.adb_rounded,
-    group: 'Developer',
-    keywords: ['shizuku', 'root', 'android', 'debug'],
-  ),
-  CategoryIconOption(
-    id: 'android',
-    label: 'Android',
-    icon: Symbols.android_rounded,
-    group: 'Developer',
-    keywords: ['system', 'os', 'google', 'foss'],
-  ),
-  CategoryIconOption(
-    id: 'devices',
-    label: 'Devices',
-    icon: Symbols.devices_rounded,
-    group: 'Developer',
-    keywords: ['cross-platform', 'sync', 'kde connect'],
-  ),
-  CategoryIconOption(
-    id: 'phone_android',
-    label: 'Phone',
-    icon: Symbols.phone_android_rounded,
-    group: 'Developer',
-    keywords: ['mobile', 'device', 'system'],
-  ),
-  CategoryIconOption(
-    id: 'tablet_android',
-    label: 'Tablet',
-    icon: Symbols.tablet_android_rounded,
-    group: 'Developer',
-    keywords: ['device', 'large screen'],
-  ),
-  CategoryIconOption(
-    id: 'watch',
-    label: 'Watch',
-    icon: Symbols.watch_rounded,
-    group: 'Developer',
-    keywords: ['wear os', 'smartwatch', 'wearable'],
-  ),
-  CategoryIconOption(
-    id: 'laptop_mac',
-    label: 'Laptop',
-    icon: Symbols.laptop_mac_rounded,
-    group: 'Developer',
-    keywords: ['computer', 'remote', 'pc'],
-  ),
-  CategoryIconOption(
-    id: 'desktop_windows',
-    label: 'Desktop',
-    icon: Symbols.desktop_windows_rounded,
-    group: 'Developer',
-    keywords: ['pc', 'monitor', 'remote'],
-  ),
-  CategoryIconOption(
-    id: 'deployed_code',
-    label: 'Container',
-    icon: Symbols.deployed_code_rounded,
-    group: 'Developer',
-    keywords: ['docker', 'package', 'build', 'app'],
-  ),
-  CategoryIconOption(
-    id: 'sdk',
-    label: 'SDK',
-    icon: Symbols.sdk_rounded,
-    group: 'Developer',
-    keywords: ['library', 'dev', 'kit'],
-  ),
-  CategoryIconOption(
-    id: 'integration_instructions',
-    label: 'Docs / Code',
-    icon: Symbols.integration_instructions_rounded,
-    group: 'Developer',
-    keywords: ['script', 'dev', 'reference'],
-  ),
+    final List<String> keywords = <String>[];
+    if (meta?.originalName != null &&
+        meta!.originalName!.isNotEmpty &&
+        meta.originalName != id) {
+      keywords.add(meta.originalName!);
+    }
+    if (meta != null && meta.tags.isNotEmpty) {
+      for (final int tagIndex in meta.tags) {
+        if (tagIndex >= 0 && tagIndex < rawTags.length) {
+          keywords.add(rawTags[tagIndex]);
+        }
+      }
+    }
 
-  // ── Security & Privacy ──────────────────────────────────────────────────
-  CategoryIconOption(
-    id: 'shield',
-    label: 'Shield',
-    icon: Symbols.shield_rounded,
-    group: 'Security',
-    keywords: ['privacy', 'firewall', 'adblock', 'protection'],
-  ),
-  CategoryIconOption(
-    id: 'security',
-    label: 'Security',
-    icon: Symbols.security_rounded,
-    group: 'Security',
-    keywords: ['root', 'magisk', 'safety', 'antivirus'],
-  ),
-  CategoryIconOption(
-    id: 'lock',
-    label: 'Lock',
-    icon: Symbols.lock_rounded,
-    group: 'Security',
-    keywords: ['vault', 'password', 'private', 'encrypted'],
-  ),
-  CategoryIconOption(
-    id: 'encrypted',
-    label: 'Encrypted',
-    icon: Symbols.encrypted_rounded,
-    group: 'Security',
-    keywords: ['pgp', 'crypto', 'privacy', 'vault'],
-  ),
-  CategoryIconOption(
-    id: 'vpn_key',
-    label: 'VPN Key',
-    icon: Symbols.vpn_key_rounded,
-    group: 'Security',
-    keywords: ['vpn', 'wireguard', 'password', 'auth'],
-  ),
-  CategoryIconOption(
-    id: 'vpn_lock',
-    label: 'VPN',
-    icon: Symbols.vpn_lock_rounded,
-    group: 'Security',
-    keywords: ['proxy', 'tor', 'privacy', 'network'],
-  ),
-  CategoryIconOption(
-    id: 'key',
-    label: 'Key',
-    icon: Symbols.key_rounded,
-    group: 'Security',
-    keywords: ['2fa', 'totp', 'bitwarden', 'keepass', 'auth'],
-  ),
-  CategoryIconOption(
-    id: 'passkey',
-    label: 'Passkey',
-    icon: Symbols.passkey_rounded,
-    group: 'Security',
-    keywords: ['auth', 'login', 'password', '2fa'],
-  ),
-  CategoryIconOption(
-    id: 'fingerprint',
-    label: 'Fingerprint',
-    icon: Symbols.fingerprint_rounded,
-    group: 'Security',
-    keywords: ['biometrics', 'identity', 'auth'],
-  ),
-  CategoryIconOption(
-    id: 'verified_user',
-    label: 'Trusted',
-    icon: Symbols.verified_user_rounded,
-    group: 'Security',
-    keywords: ['safe', 'verified', 'auth'],
-  ),
-  CategoryIconOption(
-    id: 'gpp_good',
-    label: 'Protected',
-    icon: Symbols.gpp_good_rounded,
-    group: 'Security',
-    keywords: ['safe', 'verified', 'privacy'],
-  ),
-  CategoryIconOption(
-    id: 'privacy_tip',
-    label: 'Privacy',
-    icon: Symbols.privacy_tip_rounded,
-    group: 'Security',
-    keywords: ['shield', 'info', 'safe'],
-  ),
-  CategoryIconOption(
-    id: 'visibility_off',
-    label: 'Hidden',
-    icon: Symbols.visibility_off_rounded,
-    group: 'Security',
-    keywords: ['incognito', 'stealth', 'private'],
-  ),
-  CategoryIconOption(
-    id: 'admin_panel_settings',
-    label: 'Admin / Root',
-    icon: Symbols.admin_panel_settings_rounded,
-    group: 'Security',
-    keywords: ['root', 'magisk', 'kernelsu', 'superuser'],
-  ),
-  CategoryIconOption(
-    id: 'policy',
-    label: 'Audit',
-    icon: Symbols.policy_rounded,
-    group: 'Security',
-    keywords: ['inspect', 'scanner', 'security'],
-  ),
+    final StringBuffer corpus = StringBuffer()
+      ..write(label.toLowerCase())
+      ..write(' ')
+      ..write(id.toLowerCase())
+      ..write(' ')
+      ..write(group.toLowerCase());
+    for (final String keyword in keywords) {
+      corpus
+        ..write(' ')
+        ..write(keyword.toLowerCase());
+    }
 
-  // ── Finance & Shopping ──────────────────────────────────────────────────
-  CategoryIconOption(
-    id: 'payments',
-    label: 'Payments',
-    icon: Symbols.payments_rounded,
-    group: 'Finance',
-    keywords: ['money', 'cash', 'pay'],
-  ),
-  CategoryIconOption(
-    id: 'account_balance',
-    label: 'Bank',
-    icon: Symbols.account_balance_rounded,
-    group: 'Finance',
-    keywords: ['banking', 'finance'],
-  ),
-  CategoryIconOption(
-    id: 'account_balance_wallet',
-    label: 'Wallet',
-    icon: Symbols.account_balance_wallet_rounded,
-    group: 'Finance',
-    keywords: ['budget', 'money', 'cards'],
-  ),
-  CategoryIconOption(
-    id: 'credit_card',
-    label: 'Card',
-    icon: Symbols.credit_card_rounded,
-    group: 'Finance',
-    keywords: ['pay', 'bank', 'credit'],
-  ),
-  CategoryIconOption(
-    id: 'savings',
-    label: 'Savings',
-    icon: Symbols.savings_rounded,
-    group: 'Finance',
-    keywords: ['piggy', 'budget', 'money'],
-  ),
-  CategoryIconOption(
-    id: 'attach_money',
-    label: 'Dollar',
-    icon: Symbols.attach_money_rounded,
-    group: 'Finance',
-    keywords: ['money', 'finance', 'expense'],
-  ),
-  CategoryIconOption(
-    id: 'currency_bitcoin',
-    label: 'Crypto',
-    icon: Symbols.currency_bitcoin_rounded,
-    group: 'Finance',
-    keywords: ['bitcoin', 'wallet', 'blockchain'],
-  ),
-  CategoryIconOption(
-    id: 'trending_up',
-    label: 'Stocks',
-    icon: Symbols.trending_up_rounded,
-    group: 'Finance',
-    keywords: ['invest', 'chart', 'market'],
-  ),
-  CategoryIconOption(
-    id: 'shopping_cart',
-    label: 'Shopping Cart',
-    icon: Symbols.shopping_cart_rounded,
-    group: 'Finance',
-    keywords: ['shop', 'store', 'buy', 'grocery'],
-  ),
-  CategoryIconOption(
-    id: 'shopping_bag',
-    label: 'Shopping Bag',
-    icon: Symbols.shopping_bag_rounded,
-    group: 'Finance',
-    keywords: ['store', 'retail', 'shop'],
-  ),
-  CategoryIconOption(
-    id: 'storefront',
-    label: 'Store',
-    icon: Symbols.storefront_rounded,
-    group: 'Finance',
-    keywords: ['app store', 'market', 'shop'],
-  ),
-  CategoryIconOption(
-    id: 'local_offer',
-    label: 'Deals',
-    icon: Symbols.local_offer_rounded,
-    group: 'Finance',
-    keywords: ['coupon', 'discount', 'price'],
-  ),
-  CategoryIconOption(
-    id: 'receipt_long',
-    label: 'Receipts',
-    icon: Symbols.receipt_long_rounded,
-    group: 'Finance',
-    keywords: ['bills', 'expenses', 'invoice'],
-  ),
-  CategoryIconOption(
-    id: 'redeem',
-    label: 'Gift',
-    icon: Symbols.redeem_rounded,
-    group: 'Finance',
-    keywords: ['rewards', 'loyalty', 'present'],
-  ),
+    options.add(
+      CategoryIconOption(
+        id: id,
+        label: label,
+        icon: icon,
+        group: group,
+        keywords: List<String>.unmodifiable(keywords),
+        popularity: meta?.popularity ?? 0,
+        searchCorpus: corpus.toString(),
+      ),
+    );
+  });
 
-  // ── Reading & Education ─────────────────────────────────────────────────
-  CategoryIconOption(
-    id: 'menu_book',
-    label: 'Book',
-    icon: Symbols.menu_book_rounded,
-    group: 'Reading',
-    keywords: ['ebook', 'manga', 'epub', 'reader'],
-  ),
-  CategoryIconOption(
-    id: 'auto_stories',
-    label: 'Stories',
-    icon: Symbols.auto_stories_rounded,
-    group: 'Reading',
-    keywords: ['comic', 'manga', 'novel', 'read'],
-  ),
-  CategoryIconOption(
-    id: 'library_books',
-    label: 'Library',
-    icon: Symbols.library_books_rounded,
-    group: 'Reading',
-    keywords: ['books', 'wiki', 'collection'],
-  ),
-  CategoryIconOption(
-    id: 'newspaper',
-    label: 'News',
-    icon: Symbols.newspaper_rounded,
-    group: 'Reading',
-    keywords: ['articles', 'press', 'rss'],
-  ),
-  CategoryIconOption(
-    id: 'article',
-    label: 'Article',
-    icon: Symbols.article_rounded,
-    group: 'Reading',
-    keywords: ['read', 'blog', 'pocket'],
-  ),
-  CategoryIconOption(
-    id: 'dictionary',
-    label: 'Dictionary',
-    icon: Symbols.dictionary_rounded,
-    group: 'Reading',
-    keywords: ['words', 'language', 'wiki'],
-  ),
-  CategoryIconOption(
-    id: 'school',
-    label: 'Education',
-    icon: Symbols.school_rounded,
-    group: 'Reading',
-    keywords: ['study', 'flashcards', 'anki', 'learn'],
-  ),
-  CategoryIconOption(
-    id: 'science',
-    label: 'Science',
-    icon: Symbols.science_rounded,
-    group: 'Reading',
-    keywords: ['lab', 'experimental', 'chemistry'],
-  ),
-  CategoryIconOption(
-    id: 'biotech',
-    label: 'Microscope',
-    icon: Symbols.biotech_rounded,
-    group: 'Reading',
-    keywords: ['research', 'science', 'analysis'],
-  ),
-  CategoryIconOption(
-    id: 'psychology',
-    label: 'Brain',
-    icon: Symbols.psychology_rounded,
-    group: 'Reading',
-    keywords: ['ai', 'mind', 'learning', 'thinking'],
-  ),
-  CategoryIconOption(
-    id: 'history_edu',
-    label: 'Writing',
-    icon: Symbols.history_edu_rounded,
-    group: 'Reading',
-    keywords: ['feather', 'history', 'literature'],
-  ),
-  CategoryIconOption(
-    id: 'lightbulb',
-    label: 'Idea',
-    icon: Symbols.lightbulb_rounded,
-    group: 'Reading',
-    keywords: ['tips', 'smart', 'notes'],
-  ),
+  // Sort by popularity descending (matching fonts.google.com/icons) with
+  // deterministic alphabetical tie-breaking.
+  options.sort((CategoryIconOption a, CategoryIconOption b) {
+    final int popCmp = b.popularity.compareTo(a.popularity);
+    if (popCmp != 0) return popCmp;
+    return a.id.compareTo(b.id);
+  });
 
-  // ── Travel & Navigation ─────────────────────────────────────────────────
-  CategoryIconOption(
-    id: 'map',
-    label: 'Map',
-    icon: Symbols.map_rounded,
-    group: 'Travel',
-    keywords: ['osm', 'gps', 'navigation', 'maps'],
-  ),
-  CategoryIconOption(
-    id: 'explore',
-    label: 'Compass',
-    icon: Symbols.explore_rounded,
-    group: 'Travel',
-    keywords: ['discover', 'navigation', 'gps'],
-  ),
-  CategoryIconOption(
-    id: 'navigation',
-    label: 'Navigation',
-    icon: Symbols.navigation_rounded,
-    group: 'Travel',
-    keywords: ['directions', 'gps', 'route'],
-  ),
-  CategoryIconOption(
-    id: 'location_on',
-    label: 'Location',
-    icon: Symbols.location_on_rounded,
-    group: 'Travel',
-    keywords: ['pin', 'places', 'gps'],
-  ),
-  CategoryIconOption(
-    id: 'directions_car',
-    label: 'Car',
-    icon: Symbols.directions_car_rounded,
-    group: 'Travel',
-    keywords: ['auto', 'driving', 'android auto'],
-  ),
-  CategoryIconOption(
-    id: 'directions_bus',
-    label: 'Bus',
-    icon: Symbols.directions_bus_rounded,
-    group: 'Travel',
-    keywords: ['transit', 'public transport'],
-  ),
-  CategoryIconOption(
-    id: 'train',
-    label: 'Train',
-    icon: Symbols.train_rounded,
-    group: 'Travel',
-    keywords: ['rail', 'transit', 'commute'],
-  ),
-  CategoryIconOption(
-    id: 'flight',
-    label: 'Flight',
-    icon: Symbols.flight_rounded,
-    group: 'Travel',
-    keywords: ['airplane', 'travel', 'trip'],
-  ),
-  CategoryIconOption(
-    id: 'directions_bike',
-    label: 'Bike',
-    icon: Symbols.directions_bike_rounded,
-    group: 'Travel',
-    keywords: ['cycling', 'fitness', 'commute'],
-  ),
-  CategoryIconOption(
-    id: 'directions_walk',
-    label: 'Walk',
-    icon: Symbols.directions_walk_rounded,
-    group: 'Travel',
-    keywords: ['hiking', 'steps', 'pedometer'],
-  ),
-  CategoryIconOption(
-    id: 'local_gas_station',
-    label: 'Fuel',
-    icon: Symbols.local_gas_station_rounded,
-    group: 'Travel',
-    keywords: ['gas', 'ev', 'car'],
-  ),
-  CategoryIconOption(
-    id: 'hotel',
-    label: 'Hotel',
-    icon: Symbols.hotel_rounded,
-    group: 'Travel',
-    keywords: ['stay', 'booking', 'travel'],
-  ),
-  CategoryIconOption(
-    id: 'luggage',
-    label: 'Luggage',
-    icon: Symbols.luggage_rounded,
-    group: 'Travel',
-    keywords: ['trip', 'vacation', 'travel'],
-  ),
+  return List<CategoryIconOption>.unmodifiable(options);
+}
 
-  // ── Health, Food & Lifestyle ────────────────────────────────────────────
-  CategoryIconOption(
-    id: 'health_and_safety',
-    label: 'Health',
-    icon: Symbols.health_and_safety_rounded,
-    group: 'Health & Food',
-    keywords: ['medical', 'wellness', 'care'],
-  ),
-  CategoryIconOption(
-    id: 'monitor_heart',
-    label: 'Heart Rate',
-    icon: Symbols.monitor_heart_rounded,
-    group: 'Health & Food',
-    keywords: ['health', 'fitness', 'tracker'],
-  ),
-  CategoryIconOption(
-    id: 'ecg_heart',
-    label: 'Cardio',
-    icon: Symbols.ecg_heart_rounded,
-    group: 'Health & Food',
-    keywords: ['pulse', 'health', 'medical'],
-  ),
-  CategoryIconOption(
-    id: 'fitness_center',
-    label: 'Fitness',
-    icon: Symbols.fitness_center_rounded,
-    group: 'Health & Food',
-    keywords: ['gym', 'workout', 'exercise'],
-  ),
-  CategoryIconOption(
-    id: 'directions_run',
-    label: 'Running',
-    icon: Symbols.directions_run_rounded,
-    group: 'Health & Food',
-    keywords: ['sports', 'workout', 'track'],
-  ),
-  CategoryIconOption(
-    id: 'self_improvement',
-    label: 'Meditation',
-    icon: Symbols.self_improvement_rounded,
-    group: 'Health & Food',
-    keywords: ['mindfulness', 'yoga', 'calm'],
-  ),
-  CategoryIconOption(
-    id: 'medication',
-    label: 'Medication',
-    icon: Symbols.medication_rounded,
-    group: 'Health & Food',
-    keywords: ['pills', 'pharmacy', 'health'],
-  ),
-  CategoryIconOption(
-    id: 'bedtime',
-    label: 'Sleep',
-    icon: Symbols.bedtime_rounded,
-    group: 'Health & Food',
-    keywords: ['moon', 'night', 'dark', 'sleep'],
-  ),
-  CategoryIconOption(
-    id: 'spa',
-    label: 'Wellness',
-    icon: Symbols.spa_rounded,
-    group: 'Health & Food',
-    keywords: ['relax', 'lifestyle', 'zen'],
-  ),
-  CategoryIconOption(
-    id: 'restaurant',
-    label: 'Dining',
-    icon: Symbols.restaurant_rounded,
-    group: 'Health & Food',
-    keywords: ['food', 'recipes', 'delivery'],
-  ),
-  CategoryIconOption(
-    id: 'local_cafe',
-    label: 'Cafe',
-    icon: Symbols.local_cafe_rounded,
-    group: 'Health & Food',
-    keywords: ['coffee', 'tea', 'drink'],
-  ),
-  CategoryIconOption(
-    id: 'local_bar',
-    label: 'Drinks',
-    icon: Symbols.local_bar_rounded,
-    group: 'Health & Food',
-    keywords: ['bar', 'cocktail', 'social'],
-  ),
-  CategoryIconOption(
-    id: 'fastfood',
-    label: 'Fast Food',
-    icon: Symbols.fastfood_rounded,
-    group: 'Health & Food',
-    keywords: ['delivery', 'takeout', 'food'],
-  ),
-  CategoryIconOption(
-    id: 'bakery_dining',
-    label: 'Bakery',
-    icon: Symbols.bakery_dining_rounded,
-    group: 'Health & Food',
-    keywords: ['food', 'bread', 'cooking'],
-  ),
-  CategoryIconOption(
-    id: 'kitchen',
-    label: 'Kitchen',
-    icon: Symbols.kitchen_rounded,
-    group: 'Health & Food',
-    keywords: ['cooking', 'recipes', 'appliances'],
-  ),
+List<CategoryIconOption>? _cachedCatalog;
+Map<String, CategoryIconOption>? _cachedById;
+Map<String, List<CategoryIconOption>>? _cachedByGroup;
+List<String>? _cachedGroups;
 
-  // ── Home & Nature ───────────────────────────────────────────────────────
-  CategoryIconOption(
-    id: 'home',
-    label: 'Home',
-    icon: Symbols.home_rounded,
-    group: 'Home & Nature',
-    keywords: ['smart home', 'home assistant', 'house'],
-  ),
-  CategoryIconOption(
-    id: 'smart_display',
-    label: 'Smart Display',
-    icon: Symbols.smart_display_rounded,
-    group: 'Home & Nature',
-    keywords: ['iot', 'media', 'home'],
-  ),
-  CategoryIconOption(
-    id: 'thermostat',
-    label: 'Thermostat',
-    icon: Symbols.thermostat_rounded,
-    group: 'Home & Nature',
-    keywords: ['smart home', 'temperature', 'climate'],
-  ),
-  CategoryIconOption(
-    id: 'door_front',
-    label: 'Door',
-    icon: Symbols.door_front_rounded,
-    group: 'Home & Nature',
-    keywords: ['home', 'entry', 'smart lock'],
-  ),
-  CategoryIconOption(
-    id: 'pets',
-    label: 'Pets',
-    icon: Symbols.pets_rounded,
-    group: 'Home & Nature',
-    keywords: ['animals', 'dog', 'cat'],
-  ),
-  CategoryIconOption(
-    id: 'eco',
-    label: 'Eco',
-    icon: Symbols.eco_rounded,
-    group: 'Home & Nature',
-    keywords: ['leaf', 'nature', 'green', 'plant'],
-  ),
-  CategoryIconOption(
-    id: 'park',
-    label: 'Park',
-    icon: Symbols.park_rounded,
-    group: 'Home & Nature',
-    keywords: ['outdoors', 'trees', 'nature'],
-  ),
-  CategoryIconOption(
-    id: 'forest',
-    label: 'Forest',
-    icon: Symbols.forest_rounded,
-    group: 'Home & Nature',
-    keywords: ['nature', 'outdoors', 'hiking'],
-  ),
-  CategoryIconOption(
-    id: 'yard',
-    label: 'Garden',
-    icon: Symbols.yard_rounded,
-    group: 'Home & Nature',
-    keywords: ['flower', 'plants', 'nature'],
-  ),
-  CategoryIconOption(
-    id: 'landscape',
-    label: 'Mountain',
-    icon: Symbols.landscape_rounded,
-    group: 'Home & Nature',
-    keywords: ['outdoors', 'hiking', 'wallpaper'],
-  ),
-  CategoryIconOption(
-    id: 'wb_sunny',
-    label: 'Weather / Sun',
-    icon: Symbols.wb_sunny_rounded,
-    group: 'Home & Nature',
-    keywords: ['weather', 'sun', 'forecast'],
-  ),
-  CategoryIconOption(
-    id: 'thunderstorm',
-    label: 'Storm',
-    icon: Symbols.thunderstorm_rounded,
-    group: 'Home & Nature',
-    keywords: ['weather', 'rain', 'radar'],
-  ),
-  CategoryIconOption(
-    id: 'water_drop',
-    label: 'Water',
-    icon: Symbols.water_drop_rounded,
-    group: 'Home & Nature',
-    keywords: ['rain', 'hydration', 'weather'],
-  ),
-  CategoryIconOption(
-    id: 'ac_unit',
-    label: 'Snow',
-    icon: Symbols.ac_unit_rounded,
-    group: 'Home & Nature',
-    keywords: ['winter', 'cold', 'weather'],
-  ),
-  CategoryIconOption(
-    id: 'air',
-    label: 'Wind',
-    icon: Symbols.air_rounded,
-    group: 'Home & Nature',
-    keywords: ['weather', 'air quality', 'breeze'],
-  ),
-];
+void _ensureCatalogInitialized() {
+  if (_cachedCatalog != null) return;
+  final List<CategoryIconOption> catalog = _buildCatalog();
+  final Map<String, CategoryIconOption> byId = <String, CategoryIconOption>{};
+  final Map<String, List<CategoryIconOption>> byGroup =
+      <String, List<CategoryIconOption>>{};
 
-final Map<String, CategoryIconOption> _kCategoryIconsById =
-    Map<String, CategoryIconOption>.unmodifiable(<String, CategoryIconOption>{
-      for (final CategoryIconOption option in kCategoryIconOptions)
-        option.id: option,
-    });
+  for (final CategoryIconOption option in catalog) {
+    byId[option.id] = option;
+    byGroup
+        .putIfAbsent(option.group, () => <CategoryIconOption>[])
+        .add(option);
+  }
+
+  final List<String> sortedGroupNames =
+      byGroup.keys.where((String g) => g != 'Others').toList()..sort();
+  if (byGroup.containsKey('Others')) {
+    sortedGroupNames.add('Others');
+  }
+
+  _cachedCatalog = catalog;
+  _cachedById = Map<String, CategoryIconOption>.unmodifiable(byId);
+  _cachedByGroup = Map<String, List<CategoryIconOption>>.unmodifiable(<
+    String,
+    List<CategoryIconOption>
+  >{
+    kAllIconsGroup: catalog,
+    for (final String group in sortedGroupNames)
+      group: List<CategoryIconOption>.unmodifiable(byGroup[group]!),
+  });
+  _cachedGroups = List<String>.unmodifiable(<String>[
+    kAllIconsGroup,
+    ...sortedGroupNames,
+  ]);
+}
+
+/// Complete built-in library of Google Material Symbols (rounded fill) icons.
+List<CategoryIconOption> get kCategoryIconOptions {
+  _ensureCatalogInitialized();
+  return _cachedCatalog!;
+}
+
+/// Ordered tab labels for the icon picker, starting with [kAllIconsGroup]
+/// followed by the official Google Material Symbols categories (`Others` last).
+List<String> get kCategoryIconGroups {
+  _ensureCatalogInitialized();
+  return _cachedGroups!;
+}
 
 /// Looks up the [CategoryIconOption] for [iconId], or null when unset/unknown.
 CategoryIconOption? categoryIconOptionFor(String? iconId) {
   if (iconId == null || iconId.isEmpty) return null;
-  return _kCategoryIconsById[iconId];
+  if (!kMaterialSymbolsRoundedIcons.containsKey(iconId)) return null;
+  _ensureCatalogInitialized();
+  return _cachedById![iconId];
 }
 
 /// Looks up the rounded Material Symbol [IconData] for [iconId], or null when
-/// unset/unknown.
-IconData? categoryIconDataFor(String? iconId) =>
-    categoryIconOptionFor(iconId)?.icon;
+/// unset/unknown. O(1) without materializing the full picker metadata catalog.
+IconData? categoryIconDataFor(String? iconId) {
+  if (iconId == null || iconId.isEmpty) return null;
+  return kMaterialSymbolsRoundedIcons[iconId];
+}
 
-/// Filters [kCategoryIconOptions] by [query], preserving group order.
-List<CategoryIconOption> searchCategoryIcons(String query) {
+/// Looks up the rounded Material Symbol [IconData] for a folder's [iconId],
+/// falling back to [kDefaultFolderIcon] when unset or unknown.
+IconData folderIconDataFor(String? iconId) =>
+    categoryIconDataFor(iconId) ?? kDefaultFolderIcon;
+
+/// Filters [kCategoryIconOptions] (or a specific [group] tab) by [query].
+List<CategoryIconOption> searchCategoryIcons(
+  String query, {
+  String group = kAllIconsGroup,
+}) {
+  _ensureCatalogInitialized();
+  final List<CategoryIconOption> source =
+      _cachedByGroup![group] ?? const <CategoryIconOption>[];
   final String normalized = query.trim().toLowerCase();
-  if (normalized.isEmpty) return kCategoryIconOptions;
-  return kCategoryIconOptions
+  if (normalized.isEmpty) return source;
+  return source
       .where((CategoryIconOption option) => option.matchesQuery(normalized))
-      .toList();
+      .toList(growable: false);
 }

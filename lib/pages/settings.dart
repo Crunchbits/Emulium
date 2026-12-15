@@ -2306,6 +2306,7 @@ class _AppearanceSection extends StatelessWidget {
     sp.appUiScale,
     sp.cardCornerScale,
     sp.notesPreviewMaxLines,
+    sp.showFoldersAsTabs,
     sp.showAppWebpage,
     sp.updateButtonsAtTopOfAppPage,
     sp.highlightTouchTargets,
@@ -2346,6 +2347,11 @@ class _AppearanceSection extends StatelessWidget {
           write: (SettingsProvider s, int lines) =>
               s.notesPreviewMaxLines = lines,
           labelFor: (int lines) => plural('notesPreviewLinesCount', lines),
+        ),
+        AppSwitchListTile(
+          title: Text(tr('showFoldersAsTabs')),
+          value: sp.showFoldersAsTabs,
+          onChanged: (value) => sp.showFoldersAsTabs = value,
         ),
         AppSwitchListTile(
           title: Text(tr('updateButtonsAtTopOfAppPage')),

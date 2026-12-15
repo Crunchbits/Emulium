@@ -33,7 +33,10 @@ import 'package:obtainium/components/app_details_container.dart';
 import 'package:obtainium/components/app_dropdown_field.dart';
 import 'package:obtainium/components/bulk_category_editor.dart';
 import 'package:obtainium/components/bulk_update_sheet.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:obtainium/components/category_action_chip.dart';
+import 'package:obtainium/components/category_icon_picker.dart';
+import 'package:obtainium/components/folder_tab_bar.dart';
 import 'package:obtainium/utils/category_icons.dart';
 import 'package:obtainium/layout_breakpoints.dart';
 import 'package:obtainium/components/custom_app_bar.dart';
@@ -701,6 +704,7 @@ int _appsPageAppsRebuildToken(AppsProvider provider) {
 int _appsPageSettingsRebuildToken(SettingsProvider s, String? viewSettingsId) {
   return Object.hashAll([
     s.showFolderedAppsOnMainPage,
+    s.showFoldersAsTabs,
     s.pinUpdates,
     s.buryNonInstalled,
     s.sortColumn,
@@ -730,7 +734,9 @@ int _appsPageSettingsRebuildToken(SettingsProvider s, String? viewSettingsId) {
     s.leftSwipeAction,
     s.rightSwipeAction,
     s.alwaysUsePhoneLayout,
-    s.appFolders.length,
+    Object.hashAll(
+      s.appFolders.map((f) => Object.hash(f.id, f.name, f.iconId)),
+    ),
     s.globalApkFilterRegEx,
     s.treatNewAssetSameVersionAsUpdate,
     s.parallelDownloads,
@@ -3020,12 +3026,21 @@ void showAppsViewOptionsSheet(BuildContext context, {String? folderId}) {
                   setSheetState(() {});
                 },
               ),
+              AppSwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(tr('showFoldersAsTabs')),
+                value: settingsProvider.showFoldersAsTabs,
+                onChanged: (value) {
+                  settingsProvider.showFoldersAsTabs = value;
+                  setSheetState(() {});
+                },
+              ),
               // Main-tab-only toggle: shows / hides foldered apps on
               // this view AND scopes pull-to-refresh accordingly.
-              // Hidden when this sheet is opened from inside a folder
-              // view because the toggle has no meaning there - a
-              // folder always shows its own apps.
-              if (folderId == null)
+              // Hidden when folders are shown as tabs (foldered apps never
+              // appear on Home in tab mode) or when this sheet is opened from
+              // inside a folder view.
+              if (folderId == null && !settingsProvider.showFoldersAsTabs)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(tr('showFolderedAppsOnMainPage')),
@@ -3506,6 +3521,11 @@ class AppsPageState extends State<AppsPage> {
       });
       return true;
     }
+    if (_useFolderTabs(sp) &&
+        (_selectedTabFolderId != null || _selectedTabOnDemand)) {
+      selectFolderTab(null);
+      return true;
+    }
     return false;
   }
 
@@ -3586,11 +3606,131 @@ class AppsPageState extends State<AppsPage> {
   // [AppsPage] without changing any of these counts.
   int? _lastFolderCountsToken;
   int _onDemandOnlyAppCountCache = 0;
+  int _homeUpdateCountCache = 0;
+  int _onDemandUpdateCountCache = 0;
   // Apps the Update health page lists: flagged, and ignored (D8).
   int _updateHealthAppCountCache = 0;
   int _updateHealthFlaggedCountCache = 0;
   Map<String, int> _folderAppCountsCache = const {};
   Map<String, int> _folderUpdateCountsCache = const {};
+
+  // Active folder tab when [SettingsProvider.showFoldersAsTabs] is enabled on
+  // the root Apps page. Both null/false means the "Home" tab is active.
+  String? _selectedTabFolderId;
+  bool _selectedTabOnDemand = false;
+
+  bool get _isRootAppsPage =>
+      widget.folderId == null && !widget.onDemandOnlyList;
+
+  bool _useFolderTabs(SettingsProvider sp) =>
+      _isRootAppsPage && sp.showFoldersAsTabs;
+
+  String? _effectiveFolderId(SettingsProvider sp) {
+    if (widget.folderId != null) return widget.folderId;
+    if (!_useFolderTabs(sp)) return null;
+    final String? tabId = _selectedTabFolderId;
+    if (tabId == null) return null;
+    return sp.appFolders.any((AppFolder f) => f.id == tabId) ? tabId : null;
+  }
+
+  bool _effectiveOnDemandOnlyList(SettingsProvider sp) {
+    if (widget.onDemandOnlyList) return true;
+    if (!_useFolderTabs(sp)) return false;
+    return _selectedTabOnDemand && _onDemandOnlyAppCountCache > 0;
+  }
+
+  String? _activeFolderTabId(SettingsProvider sp) {
+    if (_effectiveOnDemandOnlyList(sp)) return kOnDemandFolderTabId;
+    return _effectiveFolderId(sp);
+  }
+
+  void selectFolderTab(String? tabId) {
+    final bool nextOnDemand = tabId == kOnDemandFolderTabId;
+    final String? nextFolderId = nextOnDemand ? null : tabId;
+    if (_selectedTabFolderId == nextFolderId &&
+        _selectedTabOnDemand == nextOnDemand) {
+      if (scrollController.hasClients && scrollController.offset > 0) {
+        unawaited(
+          scrollController.animateTo(
+            0,
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOutCubic,
+          ),
+        );
+      }
+      return;
+    }
+    setState(() {
+      _selectedTabFolderId = nextFolderId;
+      _selectedTabOnDemand = nextOnDemand;
+      selectedAppIds.clear();
+      _tvSelectionMode = false;
+    });
+    if (scrollController.hasClients) {
+      scrollController.jumpTo(0);
+    }
+    _notifyHomeFabChromeIfChanged(force: true);
+  }
+
+  List<FolderTabEntry> _buildFolderTabEntries(SettingsProvider sp) {
+    final List<AppFolder> folders = sp.appFolders;
+    return <FolderTabEntry>[
+      FolderTabEntry(
+        id: null,
+        label: tr('homeTab'),
+        icon: Symbols.home_rounded,
+        useMaterialSymbol: true,
+        updateCount: _homeUpdateCountCache,
+      ),
+      for (final AppFolder folder in folders)
+        FolderTabEntry(
+          id: folder.id,
+          label: folder.name,
+          icon: folderIconDataFor(folder.iconId),
+          useMaterialSymbol: true,
+          updateCount: _folderUpdateCountsCache[folder.id] ?? 0,
+        ),
+      if (_onDemandOnlyAppCountCache > 0)
+        FolderTabEntry(
+          id: kOnDemandFolderTabId,
+          label: tr('onDemandOnly'),
+          icon: Symbols.folder_special_rounded,
+          useMaterialSymbol: true,
+          updateCount: _onDemandUpdateCountCache,
+        ),
+    ];
+  }
+
+  /// Builds the floating horizontal folder tab bar placed above the bottom
+  /// navigation pill on phone/vertical layouts.
+  Widget? buildHorizontalFolderTabBar(
+    BuildContext hostContext, {
+    required bool blur,
+  }) {
+    if (!mounted || !_isRootAppsPage) return null;
+    final SettingsProvider sp = context.read<SettingsProvider>();
+    if (!sp.showFoldersAsTabs) return null;
+    return AppsFolderTabBar(
+      axis: Axis.horizontal,
+      tabs: _buildFolderTabEntries(sp),
+      selectedId: _activeFolderTabId(sp),
+      onSelected: selectFolderTab,
+      onManageFolders: () => unawaited(_showFolderManageSheet(context)),
+      blur: blur,
+    );
+  }
+
+  /// Builds the vertical folder tab rail placed to the right of the left
+  /// [NavigationRail] on wide/horizontal layouts.
+  Widget _buildVerticalFolderTabBar(BuildContext context, SettingsProvider sp) {
+    return AppsFolderTabBar(
+      axis: Axis.vertical,
+      tabs: _buildFolderTabEntries(sp),
+      selectedId: _activeFolderTabId(sp),
+      onSelected: selectFolderTab,
+      onManageFolders: () => unawaited(_showFolderManageSheet(context)),
+    );
+  }
 
   // ── Covered-page rebuild suppression ──────────────────────────────────────
   // A folder list, the On-Demand list and an app's detail page are all opaque
@@ -3619,25 +3759,44 @@ class AppsPageState extends State<AppsPage> {
   int _lastAppsToken = 0;
   int _lastSettingsToken = 0;
 
-  /// Pushes FAB badge / mass-obtain / selection state to [HomePage] without
-  /// calling [setState] on the home shell.
+  /// Pushes FAB badge / mass-obtain / selection / folder-tab state to
+  /// [HomePage] without calling [setState] on the home shell.
   int? _lastNotifiedPageUpdateCount;
   bool? _lastNotifiedMassObtainAvailable;
   bool? _lastNotifiedSelectionActive;
+  int? _lastNotifiedFolderTabChromeKey;
   bool _homeFabBadgeSyncScheduled = false;
+
+  int _currentFolderTabChromeKey() {
+    return Object.hash(
+      _selectedTabFolderId,
+      _selectedTabOnDemand,
+      _homeUpdateCountCache,
+      _onDemandOnlyAppCountCache,
+      _onDemandUpdateCountCache,
+      Object.hashAll(
+        _folderUpdateCountsCache.entries.map(
+          (MapEntry<String, int> e) => Object.hash(e.key, e.value),
+        ),
+      ),
+    );
+  }
 
   void _notifyHomeFabChromeIfChanged({bool force = false}) {
     final bool massObtainAvailable = runMassObtainHandler != null;
     final bool selectionActive = isSelectionActive;
+    final int folderTabChromeKey = _currentFolderTabChromeKey();
     if (!force &&
         pageUpdateCount == _lastNotifiedPageUpdateCount &&
         massObtainAvailable == _lastNotifiedMassObtainAvailable &&
-        selectionActive == _lastNotifiedSelectionActive) {
+        selectionActive == _lastNotifiedSelectionActive &&
+        folderTabChromeKey == _lastNotifiedFolderTabChromeKey) {
       return;
     }
     _lastNotifiedPageUpdateCount = pageUpdateCount;
     _lastNotifiedMassObtainAvailable = massObtainAvailable;
     _lastNotifiedSelectionActive = selectionActive;
+    _lastNotifiedFolderTabChromeKey = folderTabChromeKey;
 
     if (widget.homeFabChromeTick == null && widget.onStateChanged == null) {
       return;
@@ -3685,9 +3844,15 @@ class AppsPageState extends State<AppsPage> {
   // back to the global setting. On the main page they just return the global.
 
   /// Returns the per-view settings key for this page, or null for the main page.
-  String? get _viewSettingsId =>
-      widget.folderId ??
-      (widget.onDemandOnlyList ? _onDemandViewSettingsId : null);
+  String? get _viewSettingsId {
+    if (widget.folderId != null) return widget.folderId;
+    if (widget.onDemandOnlyList) return _onDemandViewSettingsId;
+    if (!mounted) return null;
+    final SettingsProvider sp = context.read<SettingsProvider>();
+    if (!_useFolderTabs(sp)) return null;
+    if (_effectiveOnDemandOnlyList(sp)) return _onDemandViewSettingsId;
+    return _effectiveFolderId(sp);
+  }
 
   SortColumnSettings _effectiveSortColumn(SettingsProvider sp) {
     final id = _viewSettingsId;
@@ -4186,9 +4351,101 @@ class AppsPageState extends State<AppsPage> {
           : _appsPageSettingsRebuildToken(s, watchedViewSettingsId),
     );
     final SettingsProvider settingsProvider = context.read<SettingsProvider>();
-    final existingFolderIds = settingsProvider.appFolders
-        .map((f) => f.id)
-        .toSet();
+    final List<AppFolder> appFolders = settingsProvider.appFolders;
+    final Set<String> existingFolderIds = appFolders.map((f) => f.id).toSet();
+
+    // On-demand, Home, and per-folder app/update counts. Recomputed only when
+    // app state ([appsToken]) or the folder set changes — not on every rebuild.
+    final int folderCountsToken = Object.hash(
+      appsToken,
+      Object.hashAll(appFolders.map((f) => f.id)),
+      updateHealthSettingsToken(settingsProvider),
+    );
+    if (folderCountsToken != _lastFolderCountsToken) {
+      _lastFolderCountsToken = folderCountsToken;
+      int onDemand = 0;
+      int onDemandUpdates = 0;
+      int homeUpdates = 0;
+      int updateHealthFlagged = 0;
+      int updateHealthIgnored = 0;
+      final Map<String, int> appCounts = {for (final f in appFolders) f.id: 0};
+      final Map<String, int> updateCounts = {
+        for (final f in appFolders) f.id: 0,
+      };
+      for (final a in appsProvider.apps.values) {
+        if (isUpdateHealthIgnored(a.app)) {
+          updateHealthIgnored++;
+        } else if (hasUpdateHealthIssues(a.app, settingsProvider)) {
+          updateHealthFlagged++;
+        }
+        final bool hasUpdate =
+            appHasActionableUpdate(a.app) || versionOrderUncertainUpdate(a.app);
+        if (a.app.additionalSettings['onDemandOnly'] == true) {
+          onDemand++;
+          if (hasUpdate) onDemandUpdates++;
+          continue;
+        }
+        bool inAnyLiveFolder = false;
+        for (final fid in folderIdsForApp(a.app)) {
+          final int? current = appCounts[fid];
+          if (current == null) continue; // folder no longer exists
+          inAnyLiveFolder = true;
+          appCounts[fid] = current + 1;
+          if (hasUpdate) updateCounts[fid] = updateCounts[fid]! + 1;
+        }
+        if (!inAnyLiveFolder && hasUpdate) {
+          homeUpdates++;
+        }
+      }
+      _onDemandOnlyAppCountCache = onDemand;
+      _onDemandUpdateCountCache = onDemandUpdates;
+      _homeUpdateCountCache = homeUpdates;
+      _updateHealthFlaggedCountCache = updateHealthFlagged;
+      _updateHealthAppCountCache = updateHealthFlagged + updateHealthIgnored;
+      _folderAppCountsCache = appCounts;
+      _folderUpdateCountsCache = updateCounts;
+    }
+    final int onDemandOnlyAppCount = _onDemandOnlyAppCountCache;
+    final int updateHealthAppCount = _updateHealthAppCountCache;
+    final int updateHealthFlaggedCount = _updateHealthFlaggedCountCache;
+    final Map<String, int> folderAppCounts = _folderAppCountsCache;
+    final Map<String, int> folderUpdateCounts = _folderUpdateCountsCache;
+
+    final bool useFolderTabs = _useFolderTabs(settingsProvider);
+    final String? effectiveFolderId = _effectiveFolderId(settingsProvider);
+    final bool effectiveOnDemandOnly = _effectiveOnDemandOnlyList(
+      settingsProvider,
+    );
+    if (_isRootAppsPage &&
+        ((_selectedTabFolderId != null &&
+                effectiveFolderId != _selectedTabFolderId) ||
+            (_selectedTabOnDemand && !effectiveOnDemandOnly))) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() {
+          if (!settingsProvider.showFoldersAsTabs) {
+            _selectedTabFolderId = null;
+            _selectedTabOnDemand = false;
+          } else {
+            if (_selectedTabFolderId != null &&
+                !settingsProvider.appFolders.any(
+                  (f) => f.id == _selectedTabFolderId,
+                )) {
+              _selectedTabFolderId = null;
+            }
+            if (_selectedTabOnDemand && _onDemandOnlyAppCountCache == 0) {
+              _selectedTabOnDemand = false;
+            }
+          }
+        });
+        _notifyHomeFabChromeIfChanged(force: true);
+      });
+    }
+    final AppFolder? currentFolder = effectiveFolderId != null
+        ? appFolders.where((f) => f.id == effectiveFolderId).firstOrNull
+        : null;
+    final String? currentFolderName = currentFolder?.name;
+
     final double appsListGroupCardRadius = settingsProvider.cardCornerRadiusFor(
       kM3eGroupCardRadius,
     );
@@ -4217,14 +4474,14 @@ class AppsPageState extends State<AppsPage> {
         // Store availability is cached per Android package, so a package
         // tracked from two stores is only worth scanning once.
         late final List<String> idsForStoreHintScan;
-        if (widget.onDemandOnlyList) {
+        if (effectiveOnDemandOnly) {
           idsForStoreHintScan = appsProvider.apps.values
               .where((a) => a.app.additionalSettings['onDemandOnly'] == true)
               .map((a) => a.app.id)
               .toSet()
               .toList();
-        } else if (widget.folderId != null) {
-          final String folderId = widget.folderId!;
+        } else if (effectiveFolderId != null) {
+          final String folderId = effectiveFolderId;
           idsForStoreHintScan = appsProvider.apps.values
               .where((a) => folderIdsForApp(a.app).contains(folderId))
               .map((a) => a.app.id)
@@ -4287,20 +4544,23 @@ class AppsPageState extends State<AppsPage> {
         // [AppsProvider.updateAppIcon] with `ignoreCache: true` from the
         // app-detail page, which bypasses this map.
       });
-      // Manual refresh checks exactly the apps currently visible on this
-      // surface — the filtered/listed set, not every app in the folder/main
-      // list. [_listedAppsCache] already has all active filters (search,
-      // category, source, state) plus the folder / on-demand boundary applied
-      // by the last build. An explicit ID list bypasses the background
-      // freshness interval while [checkUpdates] still applies the
-      // installed/track-only preference. The foreground variant keeps the
-      // check running if the user leaves the app mid-refresh (#360).
+      // When folders are shown as tabs, pull-to-refresh on Home or any regular
+      // folder tab checks every non-on-demand app across Home and all folders
+      // (excluding On-Demand Only). On the On-Demand Only tab or when folder
+      // tabs are disabled, manual refresh checks the listed apps on this view.
       final NotificationsProvider notificationsProvider = context
           .read<NotificationsProvider>();
+      final List<String> refreshIds = (useFolderTabs && !effectiveOnDemandOnly)
+          ? appsProvider.apps.values
+                .where(
+                  (AppInMemory a) =>
+                      a.app.additionalSettings['onDemandOnly'] != true,
+                )
+                .map((AppInMemory a) => a.listingKey)
+                .toList()
+          : _listedAppsCache.map((a) => a.listingKey).toList();
       final Future<List<App>> refreshFuture = appsProvider
-          .checkUpdatesInForeground(
-            specificIds: _listedAppsCache.map((a) => a.listingKey).toList(),
-          );
+          .checkUpdatesInForeground(specificIds: refreshIds);
       return refreshFuture
           .then((List<App> updates) {
             // A successful check can leave the update notifications behind
@@ -4351,7 +4611,7 @@ class AppsPageState extends State<AppsPage> {
     // page must not consume it — otherwise the startup auto-refresh would run on
     // an offstage list (with no visible indicator) instead of the one on screen.
     if (pageVisible &&
-        !widget.onDemandOnlyList &&
+        !effectiveOnDemandOnly &&
         !appsProvider.loadingApps &&
         appsProvider.apps.isNotEmpty &&
         settingsProvider.checkJustStarted() &&
@@ -4395,9 +4655,11 @@ class AppsPageState extends State<AppsPage> {
     // toggling the refresh indicator doesn't need a new sort.
     final int listBuildToken = Object.hashAll([
       appsToken,
-      widget.onDemandOnlyList,
-      widget.folderId,
+      effectiveOnDemandOnly,
+      effectiveFolderId,
+      settingsProvider.showFoldersAsTabs,
       settingsProvider.showFolderedAppsOnMainPage,
+      Object.hashAll(appFolders.map((f) => f.id)),
       filter.nameFilter,
       filter.authorFilter,
       filter.upToDateFilterIntent.index,
@@ -4431,7 +4693,7 @@ class AppsPageState extends State<AppsPage> {
         (String packageId, _) => !trackedPackageIds.contains(packageId),
       );
 
-      if (widget.onDemandOnlyList) {
+      if (effectiveOnDemandOnly) {
         workingList = workingList
             .where(
               (appInMem) =>
@@ -4448,23 +4710,35 @@ class AppsPageState extends State<AppsPage> {
       }
 
       // ── Folder filter ───────────────────────────────────────────────────
-      if (widget.folderId != null) {
+      if (effectiveFolderId != null) {
         workingList = workingList
             .where(
               (appInMem) =>
-                  folderIdsForApp(appInMem.app).contains(widget.folderId),
+                  folderIdsForApp(appInMem.app).contains(effectiveFolderId),
             )
             .toList();
-      } else if (!widget.onDemandOnlyList &&
-          !settingsProvider.showFolderedAppsOnMainPage) {
-        // On the main page only: hide apps that belong to any folder, except
-        // the ones the user opted into Home per app ("Home is also a folder").
-        // The on-demand page shows all on-demand apps regardless of folder membership.
-        workingList = workingList
-            .where(
-              (appInMem) => appShowsOnMainPage(appInMem.app, existingFolderIds),
-            )
-            .toList();
+      } else if (!effectiveOnDemandOnly) {
+        if (settingsProvider.showFoldersAsTabs) {
+          // When folders are shown as tabs, foldered apps live strictly in
+          // their folder tabs and never show on the Home tab.
+          workingList = workingList
+              .where(
+                (appInMem) => folderIdsForApp(
+                  appInMem.app,
+                ).where(existingFolderIds.contains).isEmpty,
+              )
+              .toList();
+        } else if (!settingsProvider.showFolderedAppsOnMainPage) {
+          // On the main page only: hide apps that belong to any folder, except
+          // the ones the user opted into Home per app ("Home is also a folder").
+          // The on-demand page shows all on-demand apps regardless of folder membership.
+          workingList = workingList
+              .where(
+                (appInMem) =>
+                    appShowsOnMainPage(appInMem.app, existingFolderIds),
+              )
+              .toList();
+        }
       }
 
       // Single source of truth for "does this app pass the active filters".
@@ -4642,8 +4916,8 @@ class AppsPageState extends State<AppsPage> {
       // scope, so search stays scoped there and this stays empty.
       _crossFolderMatchesCache = const [];
       final bool crossFolderSearchActive =
-          !widget.onDemandOnlyList &&
-          widget.folderId == null &&
+          !effectiveOnDemandOnly &&
+          effectiveFolderId == null &&
           (filter.nameFilter.trim().isNotEmpty ||
               filter.authorFilter.trim().isNotEmpty ||
               filter.packageIdFilter.isNotEmpty);
@@ -4770,62 +5044,6 @@ class AppsPageState extends State<AppsPage> {
         (widget.folderId != null || widget.onDemandOnlyList) &&
         selectedAppIds.isEmpty;
 
-    // On-demand and per-folder app/update counts. Recomputed only when app
-    // state ([appsToken]) or the folder set changes — not on every rebuild.
-    // A single pass over the apps fills all three maps (previously this was
-    // three separate full scans, each O(apps × folders)).
-    final appFolders = settingsProvider.appFolders;
-    final int folderCountsToken = Object.hash(
-      appsToken,
-      Object.hashAll(appFolders.map((f) => f.id)),
-      updateHealthSettingsToken(settingsProvider),
-    );
-    if (folderCountsToken != _lastFolderCountsToken) {
-      _lastFolderCountsToken = folderCountsToken;
-      int onDemand = 0;
-      int updateHealthFlagged = 0;
-      int updateHealthIgnored = 0;
-      final Map<String, int> appCounts = {for (final f in appFolders) f.id: 0};
-      final Map<String, int> updateCounts = {
-        for (final f in appFolders) f.id: 0,
-      };
-      for (final a in appsProvider.apps.values) {
-        if (isUpdateHealthIgnored(a.app)) {
-          updateHealthIgnored++;
-        } else if (hasUpdateHealthIssues(a.app, settingsProvider)) {
-          updateHealthFlagged++;
-        }
-        if (a.app.additionalSettings['onDemandOnly'] == true) {
-          onDemand++;
-          continue;
-        }
-        final bool hasUpdate =
-            appHasActionableUpdate(a.app) || versionOrderUncertainUpdate(a.app);
-        for (final fid in folderIdsForApp(a.app)) {
-          final int? current = appCounts[fid];
-          if (current == null) continue; // folder no longer exists
-          appCounts[fid] = current + 1;
-          if (hasUpdate) updateCounts[fid] = updateCounts[fid]! + 1;
-        }
-      }
-      _onDemandOnlyAppCountCache = onDemand;
-      _updateHealthFlaggedCountCache = updateHealthFlagged;
-      _updateHealthAppCountCache = updateHealthFlagged + updateHealthIgnored;
-      _folderAppCountsCache = appCounts;
-      _folderUpdateCountsCache = updateCounts;
-    }
-    final int onDemandOnlyAppCount = _onDemandOnlyAppCountCache;
-    final int updateHealthAppCount = _updateHealthAppCountCache;
-    final int updateHealthFlaggedCount = _updateHealthFlaggedCountCache;
-    final Map<String, int> folderAppCounts = _folderAppCountsCache;
-    final Map<String, int> folderUpdateCounts = _folderUpdateCountsCache;
-    final String? currentFolderName = widget.folderId != null
-        ? appFolders
-              .where((f) => f.id == widget.folderId)
-              .map((f) => f.name)
-              .firstOrNull
-        : null;
-
     // Membership set so the filters below are O(updates) instead of
     // O(updates × apps) from a `listedApps.any(...)` scan per id.
     final separateUpdates = _effectiveGroupUpdatesSeparately(settingsProvider);
@@ -4833,7 +5051,7 @@ class AppsPageState extends State<AppsPage> {
         separateUpdates &&
         !appNeedsAttention(entry.app) &&
         _existingUpdatesCache.contains(entry.listingKey) &&
-        (widget.onDemandOnlyList ||
+        (effectiveOnDemandOnly ||
             entry.app.additionalSettings['onDemandOnly'] != true);
 
     final Set<String> listedAppIdSet = {
@@ -5255,7 +5473,7 @@ class AppsPageState extends State<AppsPage> {
         ];
       }
       final bool isMainAppsPage =
-          !widget.onDemandOnlyList && widget.folderId == null;
+          !effectiveOnDemandOnly && effectiveFolderId == null;
       final bool filterActive = !filter.isIdenticalTo(
         neutralFilter,
         settingsProvider,
@@ -5277,7 +5495,7 @@ class AppsPageState extends State<AppsPage> {
             label: Text(tr('clearFilters')),
           ),
         );
-      } else if (widget.onDemandOnlyList && onDemandOnlyAppCount == 0) {
+      } else if (effectiveOnDemandOnly && onDemandOnlyAppCount == 0) {
         emptyStateContent = AppEmptyState(
           illustration: const AppArchiveEmptyIllustration(),
           title: tr('onDemandOnlyEmptyTitle'),
@@ -6216,8 +6434,9 @@ class AppsPageState extends State<AppsPage> {
               final bool selectionHasFolderedApp =
                   folderedSelectedApps.isNotEmpty;
               final bool homeToggleHasVisibleEffect =
+                  !settings.showFoldersAsTabs &&
                   !settings.showFolderedAppsOnMainPage &&
-                  !widget.onDemandOnlyList &&
+                  !effectiveOnDemandOnly &&
                   selectionHasFolderedApp;
 
               return AppSheetContent(
@@ -6913,8 +7132,11 @@ class AppsPageState extends State<AppsPage> {
       ];
       for (final group in matches) {
         // A null folderId is the On-Demand Only bucket; anything else is a
-        // real folder. Each opens its own page.
+        // real folder.
         final bool isOnDemand = group.folderId == null;
+        final AppFolder? groupFolder = isOnDemand
+            ? null
+            : appFolders.where((f) => f.id == group.folderId).firstOrNull;
         final String label = isOnDemand ? tr('onDemandOnly') : group.folderName;
         slivers.add(
           SliverToBoxAdapter(
@@ -6923,6 +7145,12 @@ class AppsPageState extends State<AppsPage> {
               child: InkWell(
                 borderRadius: BorderRadius.circular(12),
                 onTap: () {
+                  if (useFolderTabs) {
+                    selectFolderTab(
+                      isOnDemand ? kOnDemandFolderTabId : group.folderId,
+                    );
+                    return;
+                  }
                   Navigator.push(
                     context,
                     slideUpPageRoute(
@@ -6939,13 +7167,17 @@ class AppsPageState extends State<AppsPage> {
                   ),
                   child: Row(
                     children: [
-                      Icon(
-                        isOnDemand
-                            ? Icons.folder_special_outlined
-                            : Icons.folder_outlined,
-                        size: 18,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
+                      isOnDemand
+                          ? CategorySymbolIcon(
+                              icon: Symbols.folder_special_rounded,
+                              size: 18,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            )
+                          : CategorySymbolIcon(
+                              icon: folderIconDataFor(groupFolder?.iconId),
+                              size: 18,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -7066,7 +7298,7 @@ class AppsPageState extends State<AppsPage> {
                             1800,
                           ),
                           key: PageStorageKey<String>(
-                            'apps-scroll-${widget.folderId ?? (widget.onDemandOnlyList ? 'on-demand' : 'main')}',
+                            'apps-scroll-${effectiveFolderId ?? (effectiveOnDemandOnly ? 'on-demand' : 'main')}',
                           ),
                           physics: const AlwaysScrollableScrollPhysics(
                             parent: ClampingScrollPhysics(),
@@ -7085,9 +7317,24 @@ class AppsPageState extends State<AppsPage> {
                                           .backButtonTooltip,
                                     )
                                   : null,
+                              titleLeading: _searchExpanded
+                                  ? null
+                                  : (effectiveOnDemandOnly
+                                        ? const CategorySymbolIcon(
+                                            icon: Symbols.folder_special_rounded,
+                                            size: 22,
+                                          )
+                                        : currentFolder != null
+                                        ? CategorySymbolIcon(
+                                            icon: folderIconDataFor(
+                                              currentFolder.iconId,
+                                            ),
+                                            size: 22,
+                                          )
+                                        : null),
                               title: _searchExpanded
                                   ? ''
-                                  : (widget.onDemandOnlyList
+                                  : (effectiveOnDemandOnly
                                         ? tr('onDemandOnlyAppsTitle')
                                         : currentFolderName ??
                                               tr('appsString')),
@@ -7165,8 +7412,8 @@ class AppsPageState extends State<AppsPage> {
                             ...getLoadingWidgets(),
                             ...getDisplayedList(),
                             ...getCrossFolderMatchesSlivers(),
-                            if (!widget.onDemandOnlyList &&
-                                widget.folderId == null)
+                            if (!effectiveOnDemandOnly &&
+                                effectiveFolderId == null)
                               SliverFillRemaining(
                                 hasScrollBody: false,
                                 child: Padding(
@@ -7174,7 +7421,7 @@ class AppsPageState extends State<AppsPage> {
                                     bottom:
                                         MediaQuery.paddingOf(context).bottom +
                                         (!isLargeScreen
-                                            ? 80.0
+                                            ? (useFolderTabs ? 142.0 : 80.0)
                                             : ((showSplitPaneListFabs ||
                                                       showFolderListFabs)
                                                   ? 52.0
@@ -7194,129 +7441,148 @@ class AppsPageState extends State<AppsPage> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.stretch,
                                         children: [
-                                          // Manage Folders button — hidden on the
-                                          // empty first-run page; nothing to
-                                          // organize into folders yet.
-                                          if (appsProvider.apps.isNotEmpty ||
-                                              appFolders.isNotEmpty)
-                                            TextButton.icon(
-                                              onPressed: () {
-                                                unawaited(
-                                                  _showFolderManageSheet(
-                                                    context,
-                                                  ),
-                                                );
-                                              },
-                                              icon: const Icon(
-                                                Icons.folder_copy_outlined,
-                                                size: 18,
-                                              ),
-                                              label: Text(tr('manageFolders')),
-                                            ),
-                                          // User-defined folder buttons
-                                          if (appFolders.isNotEmpty) ...[
-                                            const SizedBox(height: 8),
-                                            ...appFolders.map(
-                                              (folder) => Padding(
-                                                padding: const EdgeInsets.only(
-                                                  bottom: 8,
-                                                ),
-                                                child: FilledButton.icon(
-                                                  onPressed: () {
-                                                    Navigator.push(
+                                          if (!useFolderTabs) ...[
+                                            // Manage Folders button — hidden on the
+                                            // empty first-run page; nothing to
+                                            // organize into folders yet.
+                                            if (appsProvider.apps.isNotEmpty ||
+                                                appFolders.isNotEmpty)
+                                              TextButton.icon(
+                                                onPressed: () {
+                                                  unawaited(
+                                                    _showFolderManageSheet(
                                                       context,
-                                                      slideUpPageRoute(
-                                                        (_) => AppsPage(
-                                                          folderId: folder.id,
-                                                        ),
+                                                    ),
+                                                  );
+                                                },
+                                                icon: const Icon(
+                                                  Icons.folder_copy_outlined,
+                                                  size: 18,
+                                                ),
+                                                label: Text(
+                                                  tr('manageFolders'),
+                                                ),
+                                              ),
+                                            // User-defined folder buttons
+                                            if (appFolders.isNotEmpty) ...[
+                                              const SizedBox(height: 8),
+                                              ...appFolders.map(
+                                                (folder) => Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                        bottom: 8,
                                                       ),
-                                                    );
-                                                  },
-                                                  icon: () {
-                                                    final int upd =
-                                                        folderUpdateCounts[folder
-                                                            .id] ??
-                                                        0;
-                                                    if (upd > 0) {
-                                                      return Stack(
-                                                        clipBehavior: Clip.none,
-                                                        alignment:
-                                                            AlignmentDirectional
-                                                                .centerStart,
-                                                        children: [
-                                                          const Row(
-                                                            mainAxisSize:
-                                                                MainAxisSize
-                                                                    .min,
-                                                            children: [
-                                                              SizedBox(
-                                                                width: 4,
-                                                                height: 16,
-                                                              ),
-                                                              SizedBox(
-                                                                width: 6,
-                                                              ),
-                                                              Icon(
-                                                                Icons
-                                                                    .folder_outlined,
-                                                              ),
-                                                            ],
+                                                  child: FilledButton.icon(
+                                                    onPressed: () {
+                                                      Navigator.push(
+                                                        context,
+                                                        slideUpPageRoute(
+                                                          (_) => AppsPage(
+                                                            folderId: folder.id,
                                                           ),
-                                                          Badge(
-                                                            label: Text('$upd'),
-                                                            child:
+                                                        ),
+                                                      );
+                                                    },
+                                                    icon: () {
+                                                      final IconData
+                                                      folderIcon =
+                                                          folderIconDataFor(
+                                                            folder.iconId,
+                                                          );
+                                                      final int upd =
+                                                          folderUpdateCounts[folder
+                                                              .id] ??
+                                                          0;
+                                                      if (upd > 0) {
+                                                        return Stack(
+                                                          clipBehavior:
+                                                              Clip.none,
+                                                          alignment:
+                                                              AlignmentDirectional
+                                                                  .centerStart,
+                                                          children: [
+                                                            Row(
+                                                              mainAxisSize:
+                                                                  MainAxisSize
+                                                                      .min,
+                                                              children: [
                                                                 const SizedBox(
                                                                   width: 4,
                                                                   height: 16,
                                                                 ),
-                                                          ),
-                                                        ],
+                                                                const SizedBox(
+                                                                  width: 6,
+                                                                ),
+                                                                CategorySymbolIcon(
+                                                                  icon:
+                                                                      folderIcon,
+                                                                  size: 20,
+                                                                ),
+                                                              ],
+                                                            ),
+                                                            Badge(
+                                                              label: Text(
+                                                                '$upd',
+                                                              ),
+                                                              child:
+                                                                  const SizedBox(
+                                                                    width: 4,
+                                                                    height: 16,
+                                                                  ),
+                                                            ),
+                                                          ],
+                                                        );
+                                                      }
+                                                      return CategorySymbolIcon(
+                                                        icon: folderIcon,
+                                                        size: 20,
                                                       );
-                                                    }
-                                                    return const Icon(
-                                                      Icons.folder_outlined,
-                                                    );
-                                                  }(),
-                                                  label: Text(
-                                                    '${folder.name} '
-                                                    '(${folderAppCounts[folder.id] ?? 0})',
-                                                    textAlign: TextAlign.center,
+                                                    }(),
+                                                    label: Text(
+                                                      '${folder.name} '
+                                                      '(${folderAppCounts[folder.id] ?? 0})',
+                                                      textAlign:
+                                                          TextAlign.center,
+                                                    ),
                                                   ),
                                                 ),
                                               ),
-                                            ),
-                                            const SizedBox(height: 8),
-                                          ],
-                                          // On-Demand Only button (always last) —
-                                          // only when it actually holds apps.
-                                          if (onDemandOnlyAppCount > 0)
-                                            FilledButton.icon(
-                                              onPressed: () {
-                                                Navigator.push(
-                                                  context,
-                                                  slideUpPageRoute(
-                                                    (_) => const AppsPage(
-                                                      onDemandOnlyList: true,
+                                              const SizedBox(height: 8),
+                                            ],
+                                            // On-Demand Only button (always last) —
+                                            // only when it actually holds apps.
+                                            if (onDemandOnlyAppCount > 0)
+                                              FilledButton.icon(
+                                                onPressed: () {
+                                                  Navigator.push(
+                                                    context,
+                                                    slideUpPageRoute(
+                                                      (_) => const AppsPage(
+                                                        onDemandOnlyList: true,
+                                                      ),
                                                     ),
-                                                  ),
-                                                );
-                                              },
-                                              icon: const Icon(
-                                                Icons.folder_special_outlined,
+                                                  );
+                                                },
+                                                icon: const CategorySymbolIcon(
+                                                  icon: Symbols
+                                                      .folder_special_rounded,
+                                                  size: 20,
+                                                ),
+                                                label: Text(
+                                                  '${tr('onDemandOnly')} '
+                                                  '($onDemandOnlyAppCount)',
+                                                  textAlign: TextAlign.center,
+                                                ),
                                               ),
-                                              label: Text(
-                                                '${tr('onDemandOnly')} '
-                                                '($onDemandOnlyAppCount)',
-                                                textAlign: TextAlign.center,
-                                              ),
-                                            ),
+                                          ],
                                           // Update health (D8), after the
                                           // lists: it's advisory, so it's
                                           // here rather than in the app bar,
                                           // and only while it has apps to
                                           // show (flagged or ignored).
                                           if (updateHealthAppCount > 0) ...[
-                                            if (onDemandOnlyAppCount > 0)
+                                            if (!useFolderTabs &&
+                                                onDemandOnlyAppCount > 0)
                                               const SizedBox(height: 8),
                                             FilledButton.tonalIcon(
                                               onPressed: () {
@@ -7344,14 +7610,14 @@ class AppsPageState extends State<AppsPage> {
                                   ),
                                 ),
                               ),
-                            if (widget.onDemandOnlyList ||
-                                widget.folderId != null)
+                            if (effectiveOnDemandOnly ||
+                                effectiveFolderId != null)
                               SliverToBoxAdapter(
                                 child: SizedBox(
                                   height:
                                       MediaQuery.paddingOf(context).bottom +
                                       (!isLargeScreen
-                                          ? 80.0
+                                          ? (useFolderTabs ? 142.0 : 80.0)
                                           : ((showSplitPaneListFabs ||
                                                     showFolderListFabs)
                                                 ? 52.0
@@ -7360,6 +7626,26 @@ class AppsPageState extends State<AppsPage> {
                               ),
                           ],
                         ),
+                        if (!isLargeScreen &&
+                            useFolderTabs &&
+                            widget.homeFabChromeTick == null &&
+                            MediaQuery.viewInsetsOf(context).bottom == 0)
+                          Align(
+                            alignment: Alignment.bottomCenter,
+                            child: Padding(
+                              padding: EdgeInsets.only(
+                                left: 12.0,
+                                right: 12.0,
+                                bottom:
+                                    12.0 +
+                                    MediaQuery.paddingOf(context).bottom,
+                              ),
+                              child: buildHorizontalFolderTabBar(
+                                context,
+                                blur: settingsProvider.progressiveBlurEnabled,
+                              ),
+                            ),
+                          ),
                         if (!isLargeScreen &&
                             (widget.folderId != null ||
                                 widget.onDemandOnlyList))
@@ -7411,6 +7697,16 @@ class AppsPageState extends State<AppsPage> {
               ),
               Row(
                 children: [
+                  if (useFolderTabs) ...[
+                    _buildVerticalFolderTabBar(context, settingsProvider),
+                    VerticalDivider(
+                      width: 1,
+                      thickness: 1,
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.outlineVariant.withAlpha(50),
+                    ),
+                  ],
                   Expanded(
                     flex: 3,
                     child: Theme(
@@ -7486,9 +7782,10 @@ class AppsPageState extends State<AppsPage> {
                               final bool selectionHasFolderedApp =
                                   folderedSelectedApps.isNotEmpty;
                               final bool homeToggleHasVisibleEffect =
+                                  !settingsProvider.showFoldersAsTabs &&
                                   !settingsProvider
                                       .showFolderedAppsOnMainPage &&
-                                  !widget.onDemandOnlyList &&
+                                  !effectiveOnDemandOnly &&
                                   selectionHasFolderedApp;
                               final bool selectedAppsAllOnHome =
                                   folderedSelectedApps.isNotEmpty &&
@@ -8328,8 +8625,11 @@ class AppsPageState extends State<AppsPage> {
     if (allOnDemand) selected.add(onDemandKey);
 
     // "Show on Home" only means something while foldered apps are hidden from
-    // the main page; with the global switch on every app is listed anyway.
-    final bool offerShowOnHome = !settingsProvider.showFolderedAppsOnMainPage;
+    // the main page in non-tab mode; when folder tabs are enabled foldered apps
+    // never appear on Home, and with the global switch on every app is listed anyway.
+    final bool offerShowOnHome =
+        !settingsProvider.showFoldersAsTabs &&
+        !settingsProvider.showFolderedAppsOnMainPage;
     final bool allOnHome = apps.every(appOptedIntoHome);
     var showOnHome = allOnHome;
     // A mixed multi-selection starts unchecked, so applying the box blindly
@@ -8349,51 +8649,119 @@ class AppsPageState extends State<AppsPage> {
           );
           Future<void> createNewFolder() async {
             final nameCtrl = TextEditingController();
-            final name = await showDialog<String>(
-              context: dCtx,
-              builder: (ctx) => AlertDialog(
-                scrollable: true,
-                title: Text(tr('newFolder')),
-                contentPadding: appDialogContentPadding,
-                content: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TextField(
-                      controller: nameCtrl,
-                      maxLength: _maxFolderNameLength,
-                      autofocus: true,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: appPageOutlinedInputDecoration(
-                        ctx,
-                        labelText: tr('folderName'),
+            String? pickedIconId;
+            final ({String name, String? iconId})? created =
+                await showDialog<({String name, String? iconId})>(
+                  context: dCtx,
+                  builder: (ctx) => StatefulBuilder(
+                    builder: (ctx, setCreateState) => AlertDialog(
+                      scrollable: true,
+                      title: Text(tr('newFolder')),
+                      contentPadding: appDialogContentPadding,
+                      content: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Tooltip(
+                                message: tr('pickFolderIcon'),
+                                child: Material(
+                                  color: Theme.of(
+                                    ctx,
+                                  ).colorScheme.surfaceContainerHighest,
+                                  borderRadius: BorderRadius.circular(12),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: InkWell(
+                                    onTap: () async {
+                                      final CategoryIconSelection? selection =
+                                          await showCategoryIconPickerSheet(
+                                            ctx,
+                                            selectedIconId: pickedIconId,
+                                            title: tr('pickFolderIcon'),
+                                          );
+                                      if (selection != null && ctx.mounted) {
+                                        setCreateState(
+                                          () => pickedIconId = selection.iconId,
+                                        );
+                                      }
+                                    },
+                                    child: SizedBox(
+                                      width: 52,
+                                      height: 52,
+                                      child: Center(
+                                        child: CategorySymbolIcon(
+                                          icon: folderIconDataFor(pickedIconId),
+                                          size: 24,
+                                          color: Theme.of(
+                                            ctx,
+                                          ).colorScheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: TextField(
+                                  controller: nameCtrl,
+                                  maxLength: _maxFolderNameLength,
+                                  autofocus: true,
+                                  textCapitalization:
+                                      TextCapitalization.sentences,
+                                  decoration: appPageOutlinedInputDecoration(
+                                    ctx,
+                                    labelText: tr('folderName'),
+                                  ),
+                                  onSubmitted: (_) {
+                                    final String trimmed = nameCtrl.text.trim();
+                                    if (trimmed.isNotEmpty) {
+                                      Navigator.of(ctx).pop((
+                                        name: trimmed,
+                                        iconId: pickedIconId,
+                                      ));
+                                    }
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          OverflowBar(
+                            alignment: MainAxisAlignment.end,
+                            spacing: 8,
+                            children: [
+                              TextButton(
+                                onPressed: () => Navigator.of(ctx).pop(),
+                                child: Text(tr('cancel')),
+                              ),
+                              FilledButton(
+                                onPressed: () {
+                                  final String trimmed = nameCtrl.text.trim();
+                                  if (trimmed.isEmpty) return;
+                                  Navigator.of(ctx).pop((
+                                    name: trimmed,
+                                    iconId: pickedIconId,
+                                  ));
+                                },
+                                child: Text(tr('ok')),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
-                      onSubmitted: (_) =>
-                          Navigator.of(ctx).pop(nameCtrl.text.trim()),
                     ),
-                    const SizedBox(height: 8),
-                    OverflowBar(
-                      alignment: MainAxisAlignment.end,
-                      spacing: 8,
-                      children: [
-                        TextButton(
-                          onPressed: () => Navigator.of(ctx).pop(),
-                          child: Text(tr('cancel')),
-                        ),
-                        FilledButton(
-                          onPressed: () =>
-                              Navigator.of(ctx).pop(nameCtrl.text.trim()),
-                          child: Text(tr('ok')),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
+                  ),
+                );
             nameCtrl.dispose();
-            if (name == null || name.isEmpty) return;
-            final newFolder = AppFolder(id: AppFolder.generateId(), name: name);
+            if (created == null || created.name.isEmpty) return;
+            final newFolder = AppFolder(
+              id: AppFolder.generateId(),
+              name: created.name,
+              iconId: created.iconId,
+            );
             final updatedFolders = [...settingsProvider.appFolders, newFolder];
             settingsProvider.appFolders = updatedFolders;
             setDState(() {
@@ -8419,7 +8787,10 @@ class AppsPageState extends State<AppsPage> {
                     ...folders.map(
                       (f) => CheckboxListTile(
                         title: Text(f.name),
-                        secondary: const Icon(Icons.folder_outlined),
+                        secondary: CategorySymbolIcon(
+                          icon: folderIconDataFor(f.iconId),
+                          size: 24,
+                        ),
                         value: selected.contains(f.id),
                         onChanged: (v) => setDState(() {
                           if (v == true) {
@@ -8617,6 +8988,7 @@ class AppsPageState extends State<AppsPage> {
           Future<void> saveFolder(
             AppFolder? existing,
             String name,
+            String? iconId,
             FolderCriteria? criteria,
           ) async {
             hapticSelection();
@@ -8628,12 +9000,15 @@ class AppsPageState extends State<AppsPage> {
               savedFolder = AppFolder(
                 id: AppFolder.generateId(),
                 name: name,
+                iconId: iconId,
                 criteria: criteria,
               );
               updatedFolders.add(savedFolder);
             } else {
               savedFolder = existing.copyWith(
                 name: name,
+                iconId: iconId,
+                clearIcon: iconId == null,
                 criteria: criteria,
                 clearCriteria: criteria == null,
               );
@@ -8710,7 +9085,10 @@ class AppsPageState extends State<AppsPage> {
                             left: 16,
                             right: 4,
                           ),
-                          leading: const Icon(Icons.folder_outlined),
+                          leading: CategorySymbolIcon(
+                            icon: folderIconDataFor(folder.iconId),
+                            size: 24,
+                          ),
                           title: Text(folder.name),
                           subtitle: folder.isSmart
                               ? _FolderSummaryLine(
@@ -8806,8 +9184,13 @@ class AppsPageState extends State<AppsPage> {
                                           editingFolder = null;
                                         });
                                       },
-                                      onSave: (name, criteria) =>
-                                          saveFolder(folder, name, criteria),
+                                      onSave: (name, iconId, criteria) =>
+                                          saveFolder(
+                                            folder,
+                                            name,
+                                            iconId,
+                                            criteria,
+                                          ),
                                     ),
                                   )
                                 : isPendingDelete
@@ -8914,8 +9297,8 @@ class AppsPageState extends State<AppsPage> {
                                 newFolderInitialCriteria = null;
                               });
                             },
-                            onSave: (name, criteria) =>
-                                saveFolder(null, name, criteria),
+                            onSave: (name, iconId, criteria) =>
+                                saveFolder(null, name, iconId, criteria),
                           ),
                         )
                       : const SizedBox.shrink(),
@@ -9082,7 +9465,12 @@ class _InlineFolderEditor extends StatefulWidget {
   final int Function(FolderCriteria criteria) countCriteriaMatches;
   final String Function(FolderRuleMatchType match) folderRuleMatchLabel;
   final VoidCallback onCancel;
-  final Future<void> Function(String name, FolderCriteria? criteria) onSave;
+  final Future<void> Function(
+    String name,
+    String? iconId,
+    FolderCriteria? criteria,
+  )
+  onSave;
 
   @override
   State<_InlineFolderEditor> createState() => _InlineFolderEditorState();
@@ -9101,8 +9489,10 @@ class _InlineFolderEditorState extends State<_InlineFolderEditor> {
   late FolderConditionIntent _installedIntent;
   late FolderConditionIntent _upToDateIntent;
   late FolderConditionIntent _trackOnlyIntent;
+  String? _iconId;
 
   late final String _initialName;
+  late final String? _initialIconId;
   late final FolderCriteria? _initialCriteria;
 
   @override
@@ -9110,6 +9500,8 @@ class _InlineFolderEditorState extends State<_InlineFolderEditor> {
     super.initState();
     final c = widget.existing?.criteria ?? widget.initialCriteria;
     _initialName = (widget.existing?.name ?? '').trim();
+    _initialIconId = widget.existing?.iconId;
+    _iconId = _initialIconId;
     _initialCriteria = (c == null || c.isEmpty) ? null : c;
     _nameController = TextEditingController(text: widget.existing?.name ?? '');
     _nameQuery = TextEditingController(text: c?.name?.query ?? '');
@@ -9177,13 +9569,14 @@ class _InlineFolderEditorState extends State<_InlineFolderEditor> {
     final name = _nameController.text.trim();
     if (name.isEmpty) return;
     final criteria = _buildCriteria();
-    await widget.onSave(name, criteria.isEmpty ? null : criteria);
+    await widget.onSave(name, _iconId, criteria.isEmpty ? null : criteria);
   }
 
   /// Whether the current form differs from the folder it was opened with.
   /// Enables Save only when there is something to persist.
   bool get _isDirty {
     if (_nameController.text.trim() != _initialName) return true;
+    if (_iconId != _initialIconId) return true;
     final current = _buildCriteria();
     return !_criteriaEquals(current.isEmpty ? null : current, _initialCriteria);
   }
@@ -9319,15 +9712,60 @@ class _InlineFolderEditorState extends State<_InlineFolderEditor> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
-          controller: _nameController,
-          maxLength: _maxFolderNameLength,
-          textCapitalization: TextCapitalization.words,
-          decoration: appPageOutlinedInputDecoration(
-            context,
-            labelText: tr('folderName'),
-          ),
-          onChanged: (_) => setState(() {}),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Tooltip(
+              message: tr('pickFolderIcon'),
+              child: Material(
+                color: _iconId != null
+                    ? theme.colorScheme.primaryContainer
+                    : theme.colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(12),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const ValueKey<String>('folder-icon-picker-button'),
+                  onTap: () async {
+                    final CategoryIconSelection? selection =
+                        await showCategoryIconPickerSheet(
+                          context,
+                          selectedIconId: _iconId,
+                          title: tr('pickFolderIcon'),
+                        );
+                    if (selection != null && mounted) {
+                      setState(() => _iconId = selection.iconId);
+                    }
+                  },
+                  child: SizedBox(
+                    width: 52,
+                    height: 52,
+                    child: Center(
+                      child: CategorySymbolIcon(
+                        icon: folderIconDataFor(_iconId),
+                        size: 24,
+                        color: _iconId != null
+                            ? theme.colorScheme.onPrimaryContainer
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextField(
+                controller: _nameController,
+                maxLength: _maxFolderNameLength,
+                textCapitalization: TextCapitalization.words,
+                decoration: appPageOutlinedInputDecoration(
+                  context,
+                  labelText: tr('folderName'),
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 4),
         Row(

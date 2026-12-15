@@ -792,15 +792,25 @@ class HomePageState extends State<HomePage> {
       }
     }
 
-    // Check AppsPageState for side FABs when on the Apps tab (selectedIndex == 0)
+    // Check AppsPageState for side FABs and folder tab bar when on the Apps tab (selectedIndex == 0)
     Widget? leadingFab;
     Widget? trailingFab;
+    Widget? folderTabBar;
+    final bool showFoldersAsTabs = context
+        .read<SettingsProvider>()
+        .showFoldersAsTabs;
 
     if (selectedIndex == 0) {
       final key = pages[0].widget.key;
       if (key is GlobalKey<AppsPageState>) {
         if (key.currentState != null) {
           final state = key.currentState!;
+          if (showFoldersAsTabs) {
+            folderTabBar = state.buildHorizontalFolderTabBar(
+              context,
+              blur: blurBottomNav,
+            );
+          }
 
           // 1. Left side FAB: Update-all FAB (when operations available) with bottom-left badge
           if (state.hasMassObtainOperations) {
@@ -1012,7 +1022,16 @@ class HomePageState extends State<HomePage> {
         ),
         child: Align(
           alignment: Alignment.bottomCenter,
-          child: FittedBox(fit: BoxFit.scaleDown, child: compositeRow),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (folderTabBar != null) ...[
+                folderTabBar,
+                const SizedBox(height: 8),
+              ],
+              FittedBox(fit: BoxFit.scaleDown, child: compositeRow),
+            ],
+          ),
         ),
       ),
     );
@@ -1085,7 +1104,14 @@ class HomePageState extends State<HomePage> {
     // Only shell layout settings are watched here; page switching is handled
     // locally by the mounted tab stack.
     context.select<SettingsProvider, int>(
-      (s) => Object.hash(s.progressiveBlurEnabled, s.alwaysUsePhoneLayout),
+      (s) => Object.hash(
+        s.progressiveBlurEnabled,
+        s.alwaysUsePhoneLayout,
+        s.showFoldersAsTabs,
+        Object.hashAll(
+          s.appFolders.map((f) => Object.hash(f.id, f.name, f.iconId)),
+        ),
+      ),
     );
     final SettingsProvider settingsProvider = context.read<SettingsProvider>();
 

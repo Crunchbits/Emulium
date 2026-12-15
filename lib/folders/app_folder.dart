@@ -295,12 +295,14 @@ class FolderRule {
 class AppFolder {
   final String id;
   final String name;
+  final String? iconId;
   final FolderCriteria? criteria;
   final bool loadedFromLegacyRule;
 
   const AppFolder({
     required this.id,
     required this.name,
+    this.iconId,
     this.criteria,
     this.loadedFromLegacyRule = false,
   });
@@ -309,26 +311,34 @@ class AppFolder {
 
   AppFolder copyWith({
     String? name,
+    String? iconId,
+    bool clearIcon = false,
     FolderCriteria? criteria,
     bool clearCriteria = false,
   }) => AppFolder(
     id: id,
     name: name ?? this.name,
+    iconId: clearIcon ? null : (iconId ?? this.iconId),
     criteria: clearCriteria ? null : (criteria ?? this.criteria),
   );
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
+    if (iconId != null && iconId!.trim().isNotEmpty) 'iconId': iconId!.trim(),
     if (isSmart) 'criteria': criteria!.toJson(),
   };
 
   factory AppFolder.fromJson(Map<String, dynamic> json) {
+    final String? rawIconId = (json['iconId'] as String?)?.trim();
+    final String? iconId =
+        rawIconId != null && rawIconId.isNotEmpty ? rawIconId : null;
     final criteriaJson = json['criteria'];
     if (criteriaJson is Map) {
       return AppFolder(
         id: json['id'] as String,
         name: json['name'] as String,
+        iconId: iconId,
         criteria: FolderCriteria.fromJson(
           Map<String, dynamic>.from(criteriaJson),
         ),
@@ -342,6 +352,7 @@ class AppFolder {
     return AppFolder(
       id: json['id'] as String,
       name: json['name'] as String,
+      iconId: iconId,
       criteria: legacyRule == null
           ? null
           : FolderCriteria.fromLegacyRule(legacyRule),

@@ -9,6 +9,7 @@ class CustomAppBar extends StatefulWidget {
   const CustomAppBar({
     super.key,
     required this.title,
+    this.titleLeading,
     this.leading,
     this.actions,
     this.bottom,
@@ -21,6 +22,9 @@ class CustomAppBar extends StatefulWidget {
   });
 
   final String title;
+
+  /// Optional compact icon placed immediately before [title].
+  final Widget? titleLeading;
 
   /// Toolbar leading widget (e.g. back). When null, no leading slot is shown.
   final Widget? leading;
@@ -79,8 +83,18 @@ class _CustomAppBarState extends State<CustomAppBar> {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
+    final Widget titleContent = widget.titleLeading == null
+        ? text
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              widget.titleLeading!,
+              const SizedBox(width: 8),
+              Flexible(child: text),
+            ],
+          );
     final VoidCallback? onTitleTap = widget.onTitleTap;
-    if (onTitleTap == null) return text;
+    if (onTitleTap == null) return titleContent;
     final bool rtl = Directionality.of(context) == TextDirection.rtl;
     // With a leading back button the title starts right at the button's
     // slot, so the ripple gets no room (and no shift) on that side: shifting
@@ -111,7 +125,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
                 top: 6,
                 bottom: 6,
               ),
-              child: text,
+              child: titleContent,
             ),
           ),
         ),

@@ -43,7 +43,7 @@ void main() {
         isTrue,
       );
       expect(
-        searchCategoryIcons('emulator').any(
+        searchCategoryIcons('controller').any(
           (CategoryIconOption o) => o.id == 'videogame_asset',
         ),
         isTrue,
@@ -283,7 +283,7 @@ void main() {
       await tester.tap(gamepadTooltip);
       await tester.pumpAndSettle();
 
-      expect(selectedIcon, 'sports_esports');
+      expect(selectedIcon, 'gamepad');
       expect(find.byType(CategorySymbolIcon), findsAtLeastNWidgets(1));
 
       // Clear icon via clear button.
