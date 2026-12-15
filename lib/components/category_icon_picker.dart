@@ -4,6 +4,7 @@ import 'package:obtainium/components/app_bottom_sheet.dart';
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/theme/app_form_field_styles.dart';
 import 'package:obtainium/utils/category_icons.dart';
+import 'package:obtainium/utils/controller_navigation.dart';
 
 /// Result returned by [showCategoryIconPickerSheet].
 ///
@@ -169,8 +170,10 @@ class _CategoryIconPickerSheet extends StatefulWidget {
 class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
     with SingleTickerProviderStateMixin {
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
   late final List<String> _groups;
   late final TabController _tabController;
+  late final ControllerScopeCallbacks _controllerScope;
   String _query = '';
 
   @override
@@ -178,10 +181,30 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
     super.initState();
     _groups = kCategoryIconGroups;
     _tabController = TabController(length: _groups.length, vsync: this);
+    _controllerScope = ControllerScopeCallbacks(
+      onShoulderLeft: () => _cycleTab(-1),
+      onShoulderRight: () => _cycleTab(1),
+      onSearch: () {
+        _searchFocusNode.requestFocus();
+        return true;
+      },
+    );
+    ControllerNavigation.pushScope(_controllerScope);
+  }
+
+  bool _cycleTab(int delta) {
+    if (_groups.length <= 1) return true;
+    final int next = (_tabController.index + delta) % _groups.length;
+    final int wrapped = next < 0 ? next + _groups.length : next;
+    hapticSelection();
+    _tabController.animateTo(wrapped);
+    return true;
   }
 
   @override
   void dispose() {
+    ControllerNavigation.popScope(_controllerScope);
+    _searchFocusNode.dispose();
     _searchController.dispose();
     _tabController.dispose();
     super.dispose();
@@ -241,6 +264,7 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
           const SizedBox(height: 12),
           TextField(
             controller: _searchController,
+            focusNode: _searchFocusNode,
             decoration:
                 appPageOutlinedInputDecoration(
                   context,

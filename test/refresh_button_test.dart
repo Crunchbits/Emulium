@@ -234,7 +234,7 @@ void main() {
     tester,
   ) async {
     await openApps(tester);
-    await tester.tap(find.text(tr('appsString')));
+    await tester.tap(find.text(tr('homeTab')).first);
     await finishRefresh(tester);
 
     expect(provider.apps.checkedIds, [
@@ -269,7 +269,7 @@ void main() {
     final bar = find.byType(LinearRipplingWavyProgressIndicator);
     final painter = find.byType(LinearProgressIndicatorM3E);
     for (var run = 0; run < 2; run++) {
-      await tester.tap(find.text(tr('appsString')));
+      await tester.tap(find.text(tr('homeTab')).first);
       await tester.pump(const Duration(seconds: 1));
       await tester.pump(const Duration(seconds: 1));
       expect(provider.refreshProgress, isA<ProgressStarting>());
@@ -410,7 +410,7 @@ void main() {
           const MethodChannel('dev.imranr.obtainium/notifications'),
           (call) async => 'unexpected',
         );
-    await tester.tap(find.text(tr('appsString')));
+    await tester.tap(find.text(tr('homeTab')).first);
     await finishRefresh(tester);
     expect(provider.apps.checkedIds, isEmpty);
     expect(provider.refreshProgress, isA<ProgressFinished>());
@@ -453,7 +453,7 @@ void main() {
       ProgressRunning(completed: 4, total: 10),
     ]) {
       provider.refreshProgress = progress;
-      await tester.tap(find.text(tr('appsString')));
+      await tester.tap(find.text(tr('homeTab')).first);
       await finishRefresh(tester);
       expect(provider.apps.checkedIds, isEmpty);
       expect(nativeCalls, isEmpty);
@@ -461,9 +461,9 @@ void main() {
 
     // Two quick taps start one check.
     provider.refreshProgressNotifier.value = const ProgressIdle();
-    await tester.tap(find.text(tr('appsString')));
+    await tester.tap(find.text(tr('homeTab')).first);
     await tester.pump(const Duration(milliseconds: 50));
-    await tester.tap(find.text(tr('appsString')));
+    await tester.tap(find.text(tr('homeTab')).first);
     await finishRefresh(tester);
     expect(provider.apps.checkedIds, hasLength(1));
     expect(tester.takeException(), isNull);
@@ -473,10 +473,10 @@ void main() {
     final SemanticsHandle semantics = tester.ensureSemantics();
     await openApps(tester);
     final SemanticsNode title = tester.getSemantics(
-      find.text(tr('appsString')),
+      find.text(tr('homeTab')).first,
     );
     final SemanticsData data = title.getSemanticsData();
-    expect(title.label, tr('appsString'));
+    expect(title.label, tr('homeTab'));
     expect(title.flagsCollection.isButton, isTrue);
     expect(data.hasAction(SemanticsAction.tap), isTrue);
     expect(title.hintOverrides?.onTapHint, tr('refresh'));
@@ -490,7 +490,7 @@ void main() {
   testWidgets('on TV the title is plain text', (tester) async {
     settings.isTV = true;
     await openApps(tester);
-    final Finder title = find.text(tr('appsString'));
+    final Finder title = find.text(tr('homeTab')).first;
     expect(
       find.ancestor(of: title, matching: find.byType(InkWell)),
       findsNothing,

@@ -38,6 +38,7 @@ import 'package:obtainium/components/category_action_chip.dart';
 import 'package:obtainium/components/category_icon_picker.dart';
 import 'package:obtainium/components/folder_tab_bar.dart';
 import 'package:obtainium/utils/category_icons.dart';
+import 'package:obtainium/utils/controller_navigation.dart';
 import 'package:obtainium/layout_breakpoints.dart';
 import 'package:obtainium/components/custom_app_bar.dart';
 import 'package:obtainium/components/empty_state_illustration.dart';
@@ -710,6 +711,8 @@ int _appsPageSettingsRebuildToken(SettingsProvider s, String? viewSettingsId) {
   return Object.hashAll([
     s.showFolderedAppsOnMainPage,
     s.showFoldersAsTabs,
+    s.homeTabName,
+    s.homeTabIcon,
     s.appsSplitRatio,
     s.pinUpdates,
     s.buryNonInstalled,
@@ -1635,10 +1638,27 @@ class _AppListItem extends StatelessWidget {
       ),
     );
 
-    // TV: the row is the one focus stop, so it shows where focus is (D23).
-    final Widget focusableTile = TvFocusRing(
-      borderRadius: itemBorderRadius ?? const BorderRadius.all(Radius.zero),
-      child: tile,
+    // TV / gamepad: the row is the one focus stop, so it shows where focus is
+    // (D23), tracks which app row is focused for X (Edit) and Start (Open /
+    // Install), and lets Select trigger long-press selection.
+    final Widget focusableTile = ControllerLongPressTarget(
+      onLongPress: onLongPress,
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        includeSemantics: false,
+        onFocusChange: (bool focused) {
+          if (focused) {
+            ControllerNavigation.focusedAppListingKey = appId;
+          } else if (ControllerNavigation.focusedAppListingKey == appId) {
+            ControllerNavigation.focusedAppListingKey = null;
+          }
+        },
+        child: TvFocusRing(
+          borderRadius: itemBorderRadius ?? const BorderRadius.all(Radius.zero),
+          child: tile,
+        ),
+      ),
     );
     if (itemBorderRadius != null) {
       return RepaintBoundary(
@@ -3715,13 +3735,22 @@ class AppsPageState extends State<AppsPage> {
     _notifyHomeFabChromeIfChanged(force: true);
   }
 
+  String _homeTabLabel(SettingsProvider sp) {
+    final String custom = sp.homeTabName;
+    return custom.isNotEmpty ? custom : tr('homeTab');
+  }
+
+  IconData _homeTabIconData(SettingsProvider sp) {
+    return categoryIconDataFor(sp.homeTabIcon) ?? Symbols.home_rounded;
+  }
+
   List<FolderTabEntry> _buildFolderTabEntries(SettingsProvider sp) {
     final List<AppFolder> folders = sp.appFolders;
     return <FolderTabEntry>[
       FolderTabEntry(
         id: null,
-        label: tr('homeTab'),
-        icon: Symbols.home_rounded,
+        label: _homeTabLabel(sp),
+        icon: _homeTabIconData(sp),
         useMaterialSymbol: true,
         updateCount: _homeUpdateCountCache,
       ),
@@ -3742,6 +3771,118 @@ class AppsPageState extends State<AppsPage> {
           updateCount: _onDemandUpdateCountCache,
         ),
     ];
+  }
+
+  /// Cycles to the next (+1) or previous (-1) folder tab with wrap-around.
+  /// Returns true when folder tabs are active and a switch occurred (or tabs
+  /// are shown).
+  bool cycleFolderTab(int delta) {
+    if (!mounted || !_isRootAppsPage) return false;
+    final SettingsProvider sp = context.read<SettingsProvider>();
+    if (!sp.showFoldersAsTabs) return false;
+    final List<FolderTabEntry> tabs = _buildFolderTabEntries(sp);
+    if (tabs.length <= 1) return true;
+    final String? currentId = _activeFolderTabId(sp);
+    final int currentIndex = tabs.indexWhere(
+      (FolderTabEntry t) => t.id == currentId,
+    );
+    final int safeIndex = currentIndex < 0 ? 0 : currentIndex;
+    final int nextIndex = (safeIndex + delta) % tabs.length;
+    final int wrappedIndex = nextIndex < 0 ? nextIndex + tabs.length : nextIndex;
+    hapticSelection();
+    selectFolderTab(tabs[wrappedIndex].id);
+    return true;
+  }
+
+  /// Jumps the Apps list to the top (LT).
+  bool scrollToTop() => ControllerNavigation.scrollControllerToEdge(
+    scrollController,
+    toBottom: false,
+  );
+
+  /// Jumps the Apps list to the bottom (RT).
+  bool scrollToBottom() => ControllerNavigation.scrollControllerToEdge(
+    scrollController,
+    toBottom: true,
+  );
+
+  /// Expands and focuses the Apps search bar (Y).
+  bool openSearchFromController() {
+    if (!mounted) return false;
+    if (!_searchExpanded) {
+      setState(() => _searchExpanded = true);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _searchFocusNode.requestFocus();
+      }
+    });
+    return true;
+  }
+
+  String? _resolveControllerTargetAppListingKey() {
+    if (!mounted) return null;
+    final AppsProvider appsProvider = context.read<AppsProvider>();
+    final String? focusedKey = ControllerNavigation.focusedAppListingKey;
+    if (focusedKey != null && appsProvider.apps.containsKey(focusedKey)) {
+      return focusedKey;
+    }
+    if (selectedAppId != null && appsProvider.apps.containsKey(selectedAppId)) {
+      return selectedAppId;
+    }
+    return null;
+  }
+
+  /// Opens Edit mode for the currently focused app row, or the app open in the
+  /// landscape details pane (X).
+  bool editFocusedOrSelectedAppFromController() {
+    final String? targetKey = _resolveControllerTargetAppListingKey();
+    if (targetKey == null || !mounted) return false;
+    final double screenWidth = MediaQuery.sizeOf(context).width;
+    final SettingsProvider sp = context.read<SettingsProvider>();
+    final bool isLargeScreen =
+        screenWidth >= kLargeScreenWidthBreakpoint &&
+        !sp.isTV &&
+        !sp.alwaysUsePhoneLayout;
+    if (isLargeScreen) {
+      openAppInEditMode(targetKey, autoScroll: false);
+    } else {
+      unawaited(
+        Navigator.push(
+          context,
+          heroFriendlyAppPageRoute(
+            (_) => AppPage(
+              appId: targetKey,
+              openInEditMode: true,
+              appsListHeroFolderId: widget.folderId,
+            ),
+          ),
+        ),
+      );
+    }
+    return true;
+  }
+
+  /// Opens the currently focused/selected app, or triggers Install when not
+  /// installed (Start).
+  bool openOrInstallFocusedOrSelectedAppFromController() {
+    final String? targetKey = _resolveControllerTargetAppListingKey();
+    if (targetKey == null || !mounted) return false;
+    final AppsProvider appsProvider = context.read<AppsProvider>();
+    final AppInMemory? appInMem = appsProvider.apps[targetKey];
+    if (appInMem == null) return false;
+    if (appInMem.app.installedVersion != null) {
+      hapticSelection();
+      unawaited(packageManager.openApp(appInMem.app.id));
+      return true;
+    }
+    hapticHeavyImpact();
+    unawaited(
+      appsProvider
+          .downloadAndInstallLatestApps(<String>[targetKey], context)
+          .catchError((Object _) => <String>[]),
+    );
+    return true;
   }
 
   /// Live split ratio while the user is long-press dragging the horizontal
@@ -3768,6 +3909,12 @@ class AppsPageState extends State<AppsPage> {
       onLongPressFolder: (String folderId) => unawaited(
         _showFolderManageSheet(context, initialEditingFolderId: folderId),
       ),
+      onLongPressHome: () => unawaited(
+        _showFolderManageSheet(
+          context,
+          initialEditingFolderId: kHomeFolderTabEditId,
+        ),
+      ),
       blur: blur,
     );
   }
@@ -3783,6 +3930,12 @@ class AppsPageState extends State<AppsPage> {
       onManageFolders: () => unawaited(_showFolderManageSheet(context)),
       onLongPressFolder: (String folderId) => unawaited(
         _showFolderManageSheet(context, initialEditingFolderId: folderId),
+      ),
+      onLongPressHome: () => unawaited(
+        _showFolderManageSheet(
+          context,
+          initialEditingFolderId: kHomeFolderTabEditId,
+        ),
       ),
     );
   }
@@ -7403,13 +7556,25 @@ class AppsPageState extends State<AppsPage> {
                                             ),
                                             size: 22,
                                           )
+                                        : settingsProvider.showFoldersAsTabs
+                                        ? CategorySymbolIcon(
+                                            icon: _homeTabIconData(
+                                              settingsProvider,
+                                            ),
+                                            size: 22,
+                                          )
                                         : null),
                               title: _searchExpanded
                                   ? ''
                                   : (effectiveOnDemandOnly
                                         ? tr('onDemandOnlyAppsTitle')
                                         : currentFolderName ??
-                                              tr('appsString')),
+                                              (settingsProvider
+                                                      .showFoldersAsTabs
+                                                  ? _homeTabLabel(
+                                                      settingsProvider,
+                                                    )
+                                                  : tr('appsString'))),
                               // Not on TV: its app bar has Refresh, and a
                               // title button would be one more D-pad stop (D23).
                               onTitleTap: settingsProvider.isTV
@@ -9342,7 +9507,14 @@ class AppsPageState extends State<AppsPage> {
     final SettingsProvider initialSettings = context.read<SettingsProvider>();
     var creatingFolder = createNewFolder;
     var newFolderInitialCriteria = prefillCriteria;
-    AppFolder? editingFolder = initialEditingFolderId == null
+    bool editingHomeTab = initialEditingFolderId == kHomeFolderTabEditId;
+    final TextEditingController homeNameController = TextEditingController(
+      text: initialSettings.homeTabName,
+    );
+    String? stagedHomeIconId = initialSettings.homeTabIcon;
+    AppFolder? editingFolder =
+        initialEditingFolderId == null ||
+            initialEditingFolderId == kHomeFolderTabEditId
         ? null
         : initialSettings.appFolders
               .where((AppFolder f) => f.id == initialEditingFolderId)
@@ -9378,97 +9550,295 @@ class AppsPageState extends State<AppsPage> {
           .length;
     }
 
-    await showAppModalSheet<void>(
-      context: context,
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (sheetCtx, setSheetState) {
-          final settingsProvider = sheetCtx.watch<SettingsProvider>();
-          final folders = settingsProvider.appFolders;
+    try {
+      await showAppModalSheet<void>(
+        context: context,
+        builder: (sheetCtx) => StatefulBuilder(
+          builder: (sheetCtx, setSheetState) {
+            final settingsProvider = sheetCtx.watch<SettingsProvider>();
+            final folders = settingsProvider.appFolders;
 
-          Future<void> saveFolder(
-            AppFolder? existing,
-            String name,
-            String? iconId,
-            FolderCriteria? criteria,
-          ) async {
-            hapticSelection();
-            final updatedFolders = List<AppFolder>.from(
-              settingsProvider.appFolders,
-            );
-            final AppFolder savedFolder;
-            if (existing == null) {
-              savedFolder = AppFolder(
-                id: AppFolder.generateId(),
-                name: name,
-                iconId: iconId,
-                criteria: criteria,
+            Future<void> saveFolder(
+              AppFolder? existing,
+              String name,
+              String? iconId,
+              FolderCriteria? criteria,
+            ) async {
+              hapticSelection();
+              final updatedFolders = List<AppFolder>.from(
+                settingsProvider.appFolders,
               );
-              updatedFolders.add(savedFolder);
-            } else {
-              savedFolder = existing.copyWith(
-                name: name,
-                iconId: iconId,
-                clearIcon: iconId == null,
-                criteria: criteria,
-                clearCriteria: criteria == null,
-              );
-              final folderIndex = updatedFolders.indexWhere(
-                (folder) => folder.id == existing.id,
-              );
-              if (folderIndex >= 0) {
-                updatedFolders[folderIndex] = savedFolder;
+              final AppFolder savedFolder;
+              if (existing == null) {
+                savedFolder = AppFolder(
+                  id: AppFolder.generateId(),
+                  name: name,
+                  iconId: iconId,
+                  criteria: criteria,
+                );
+                updatedFolders.add(savedFolder);
+              } else {
+                savedFolder = existing.copyWith(
+                  name: name,
+                  iconId: iconId,
+                  clearIcon: iconId == null,
+                  criteria: criteria,
+                  clearCriteria: criteria == null,
+                );
+                final folderIndex = updatedFolders.indexWhere(
+                  (folder) => folder.id == existing.id,
+                );
+                if (folderIndex >= 0) {
+                  updatedFolders[folderIndex] = savedFolder;
+                }
               }
-            }
-            // Manual folder gaining criteria: keep its hand-added members
-            // instead of dropping those that don't match the new criteria.
-            final becameSmart =
-                existing != null && !existing.isSmart && savedFolder.isSmart;
-            settingsProvider.appFolders = updatedFolders;
-            FocusScope.of(sheetCtx).unfocus();
-            setSheetState(() {
-              creatingFolder = false;
-              newFolderInitialCriteria = null;
-              editingFolder = null;
-            });
-            await _applyFolderCriteriaToAllApps(
-              savedFolder,
-              preserveExistingMembers: becameSmart,
-            );
-          }
-
-          Future<void> deleteFolder(AppFolder folder) async {
-            hapticSelection();
-            settingsProvider.appFolders = settingsProvider.appFolders
-                .where((candidate) => candidate.id != folder.id)
-                .toList();
-            settingsProvider.clearFolderViewSettings(folder.id);
-            setSheetState(() {
-              folderPendingDelete = null;
-              if (editingFolder?.id == folder.id) {
+              // Manual folder gaining criteria: keep its hand-added members
+              // instead of dropping those that don't match the new criteria.
+              final becameSmart =
+                  existing != null && !existing.isSmart && savedFolder.isSmart;
+              settingsProvider.appFolders = updatedFolders;
+              FocusScope.of(sheetCtx).unfocus();
+              setSheetState(() {
+                creatingFolder = false;
+                newFolderInitialCriteria = null;
                 editingFolder = null;
-              }
-            });
-            await _removeFolderFromAllApps(folder.id);
-          }
+              });
+              await _applyFolderCriteriaToAllApps(
+                savedFolder,
+                preserveExistingMembers: becameSmart,
+              );
+            }
 
-          return AppSheetContent(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(
-                  tr('folders'),
-                  style: Theme.of(sheetCtx).textTheme.titleMedium,
-                ),
-              ),
-              if (folders.isEmpty)
+            Future<void> deleteFolder(AppFolder folder) async {
+              hapticSelection();
+              settingsProvider.appFolders = settingsProvider.appFolders
+                  .where((candidate) => candidate.id != folder.id)
+                  .toList();
+              settingsProvider.clearFolderViewSettings(folder.id);
+              setSheetState(() {
+                folderPendingDelete = null;
+                if (editingFolder?.id == folder.id) {
+                  editingFolder = null;
+                }
+              });
+              await _removeFolderFromAllApps(folder.id);
+            }
+
+            final IconData stagedHomeIconData =
+                categoryIconDataFor(stagedHomeIconId) ?? Symbols.home_rounded;
+
+            return AppSheetContent(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  child: Center(child: Text(tr('noFolders'))),
-                )
-              else
-                ListView.builder(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    tr('folders'),
+                    style: Theme.of(sheetCtx).textTheme.titleMedium,
+                  ),
+                ),
+                // Editable, non-deletable Home tab entry.
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ListTile(
+                      contentPadding: const EdgeInsets.only(
+                        left: 16,
+                        right: 4,
+                      ),
+                      leading: CategorySymbolIcon(
+                        icon: _homeTabIconData(settingsProvider),
+                        size: 24,
+                      ),
+                      title: Text(_homeTabLabel(settingsProvider)),
+                      trailing: IconButton(
+                        key: const ValueKey<String>(
+                          'manage-folders-edit-home',
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 36,
+                          minHeight: 36,
+                        ),
+                        iconSize: 22,
+                        icon: Icon(
+                          editingHomeTab
+                              ? Icons.expand_less
+                              : Icons.edit_outlined,
+                        ),
+                        tooltip: tr('editHomeTab'),
+                        onPressed: () {
+                          hapticSelection();
+                          FocusScope.of(sheetCtx).unfocus();
+                          setSheetState(() {
+                            editingHomeTab = !editingHomeTab;
+                            if (editingHomeTab) {
+                              homeNameController.text =
+                                  settingsProvider.homeTabName;
+                              stagedHomeIconId = settingsProvider.homeTabIcon;
+                              editingFolder = null;
+                              creatingFolder = false;
+                              newFolderInitialCriteria = null;
+                              folderPendingDelete = null;
+                            }
+                          });
+                        },
+                      ),
+                    ),
+                    SizedBox(
+                      width: double.infinity,
+                      child: AnimatedSize(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeInOutCubicEmphasized,
+                        alignment: Alignment.topCenter,
+                        child: editingHomeTab
+                            ? Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  4,
+                                  16,
+                                  12,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    TextField(
+                                      key: const ValueKey<String>(
+                                        'home-tab-name-field',
+                                      ),
+                                      controller: homeNameController,
+                                      decoration: InputDecoration(
+                                        labelText: tr('name'),
+                                        hintText: tr('homeTabNameHint'),
+                                        border: const OutlineInputBorder(),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Row(
+                                      children: [
+                                        InkWell(
+                                          key: const ValueKey<String>(
+                                            'home-tab-icon-picker-button',
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                          onTap: () async {
+                                            final CategoryIconSelection?
+                                            picked =
+                                                await showCategoryIconPickerSheet(
+                                                  sheetCtx,
+                                                  selectedIconId:
+                                                      stagedHomeIconId,
+                                                  title: tr('pickFolderIcon'),
+                                                );
+                                            if (picked == null) return;
+                                            setSheetState(() {
+                                              stagedHomeIconId = picked.iconId;
+                                            });
+                                          },
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 8,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: Theme.of(sheetCtx)
+                                                  .colorScheme
+                                                  .surfaceContainerHighest,
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                CategorySymbolIcon(
+                                                  icon: stagedHomeIconData,
+                                                  size: 20,
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Text(
+                                                  stagedHomeIconId != null
+                                                      ? categoryIconOptionFor(
+                                                              stagedHomeIconId,
+                                                            )?.label ??
+                                                            tr('pickFolderIcon')
+                                                      : tr('pickFolderIcon'),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                        if (stagedHomeIconId != null) ...[
+                                          const SizedBox(width: 6),
+                                          IconButton(
+                                            tooltip: tr('clear'),
+                                            icon: const Icon(
+                                              Icons.close_rounded,
+                                              size: 18,
+                                            ),
+                                            onPressed: () {
+                                              setSheetState(() {
+                                                stagedHomeIconId = null;
+                                              });
+                                            },
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        TextButton(
+                                          onPressed: () {
+                                            FocusScope.of(sheetCtx).unfocus();
+                                            setSheetState(() {
+                                              editingHomeTab = false;
+                                            });
+                                          },
+                                          child: Text(tr('cancel')),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        FilledButton(
+                                          key: const ValueKey<String>(
+                                            'home-tab-save-button',
+                                          ),
+                                          onPressed: () {
+                                            hapticSelection();
+                                            settingsProvider.homeTabName =
+                                                homeNameController.text;
+                                            settingsProvider.homeTabIcon =
+                                                stagedHomeIconId;
+                                            FocusScope.of(sheetCtx).unfocus();
+                                            setSheetState(() {
+                                              editingHomeTab = false;
+                                            });
+                                          },
+                                          child: Text(tr('save')),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ),
+                    const Divider(height: 8),
+                  ],
+                ),
+                if (folders.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Center(child: Text(tr('noFolders'))),
+                  )
+                else
+                  ListView.builder(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   itemCount: folders.length,
@@ -9661,6 +10031,7 @@ class AppsPageState extends State<AppsPage> {
                     setSheetState(() {
                       creatingFolder = shouldExpand;
                       newFolderInitialCriteria = null;
+                      editingHomeTab = false;
                       editingFolder = null;
                       folderPendingDelete = null;
                     });
@@ -9709,6 +10080,9 @@ class AppsPageState extends State<AppsPage> {
         },
       ),
     );
+    } finally {
+      homeNameController.dispose();
+    }
   }
 }
 

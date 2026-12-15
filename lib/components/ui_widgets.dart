@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:obtainium/components/custom_app_bar.dart';
 import 'package:obtainium/providers/settings_provider.dart';
+import 'package:obtainium/utils/controller_navigation.dart';
 import 'package:obtainium/widgets/app_toast.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher_string.dart';
@@ -109,6 +110,7 @@ class AppSwitchListTile extends StatelessWidget {
   const AppSwitchListTile({
     super.key,
     required this.title,
+    this.subtitle,
     required this.value,
     required this.onChanged,
     this.contentPadding,
@@ -116,6 +118,7 @@ class AppSwitchListTile extends StatelessWidget {
   });
 
   final Widget title;
+  final Widget? subtitle;
   final bool value;
   final ValueChanged<bool>? onChanged;
   final EdgeInsetsGeometry? contentPadding;
@@ -123,20 +126,24 @@ class AppSwitchListTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SwitchListTile(
-      title: title,
-      value: value,
-      onChanged: onChanged == null
-          ? null
-          : (bool newValue) {
-              unawaited(Feedback.forTap(context));
-              onChanged!(newValue);
-            },
-      contentPadding: contentPadding,
-      visualDensity: visualDensity,
-      // The wrapper callback supplies feedback for both activation paths.
-      // Leaving ListTile feedback enabled would double-play on row taps.
-      enableFeedback: false,
+    return TvFocusRing(
+      borderRadius: const BorderRadius.all(Radius.circular(12)),
+      child: SwitchListTile(
+        title: title,
+        subtitle: subtitle,
+        value: value,
+        onChanged: onChanged == null
+            ? null
+            : (bool newValue) {
+                unawaited(Feedback.forTap(context));
+                onChanged!(newValue);
+              },
+        contentPadding: contentPadding,
+        visualDensity: visualDensity,
+        // The wrapper callback supplies feedback for both activation paths.
+        // Leaving ListTile feedback enabled would double-play on row taps.
+        enableFeedback: false,
+      ),
     );
   }
 }
@@ -417,25 +424,39 @@ class _TvFocusRingState extends State<TvFocusRing> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_isTV(context, listen: true)) return widget.child;
+    final bool isTV = _isTV(context, listen: true);
     final Color color = widget.color ?? Theme.of(context).colorScheme.primary;
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      includeSemantics: false,
-      onFocusChange: (bool focused) {
-        if (focused != _focused) setState(() => _focused = focused);
+    return ValueListenableBuilder<bool>(
+      valueListenable: ControllerNavigation.focusHighlightActive,
+      builder: (BuildContext context, bool controllerActive, Widget? _) {
+        final bool showRing = (isTV || controllerActive) && _focused;
+        return Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          includeSemantics: false,
+          onFocusChange: (bool focused) {
+            if (focused != _focused) setState(() => _focused = focused);
+          },
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: showRing
+                ? BoxDecoration(
+                    color: color.withValues(alpha: 0.14),
+                    border: Border.all(color: color, width: widget.width),
+                    borderRadius: widget.borderRadius,
+                    boxShadow: [
+                      BoxShadow(
+                        color: color.withValues(alpha: 0.32),
+                        blurRadius: 8,
+                        spreadRadius: 0.5,
+                      ),
+                    ],
+                  )
+                : const BoxDecoration(),
+            child: widget.child,
+          ),
+        );
       },
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          border: _focused
-              ? Border.all(color: color, width: widget.width)
-              : null,
-          borderRadius: widget.borderRadius,
-        ),
-        child: widget.child,
-      ),
     );
   }
 }

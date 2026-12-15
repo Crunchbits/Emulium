@@ -429,7 +429,9 @@ void main() {
           'Update · 40 MB',
         );
         final markButton = find.widgetWithText(FilledButton, tr('markUpdated'));
-        final skipButton = find.widgetWithText(TextButton, tr('skipVersion'));
+        final overflowMenu = find.byKey(
+          const ValueKey<String>('app_update_overflow_menu'),
+        );
         expect(tester.widget<FilledButton>(updateButton).onPressed, isNotNull);
 
         other.downloadProgress = 0.3;
@@ -439,7 +441,10 @@ void main() {
           tester.widget<FilledButton>(updateButton).onPressed,
           trackOnly ? isNotNull : isNull,
         );
-        expect(tester.widget<TextButton>(skipButton).onPressed, isNotNull);
+        expect(
+          tester.widget<PopupMenuButton<String>>(overflowMenu).enabled,
+          isTrue,
+        );
         if (trackOnly) {
           expect(tester.widget<FilledButton>(markButton).onPressed, isNotNull);
         }
@@ -818,6 +823,10 @@ void main() {
       isNull,
       reason: 'skipped version keeps Update disabled',
     );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('app_update_overflow_menu')),
+    );
+    await tester.pumpAndSettle();
     expect(find.text(tr('unskipVersion')), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());

@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:obtainium/components/ui_widgets.dart' show TvFocusRing;
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/theme/app_theme_accent.dart';
+import 'package:obtainium/utils/controller_navigation.dart';
 import 'package:provider/provider.dart';
 
 /// Material 3 expressive grouped-list radii and gaps (matches apps tab list).
@@ -140,20 +142,18 @@ class M3eCollapsibleGroupHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final ShapeBorder shape = isExpanded
-        ? RoundedRectangleBorder(
-            borderRadius: BorderRadius.only(
-              topLeft: Radius.circular(collapsedRadius),
-              topRight: Radius.circular(collapsedRadius),
-              bottomLeft: const Radius.circular(kM3eInnerRadius),
-              bottomRight: const Radius.circular(kM3eInnerRadius),
-            ),
-            side: m3ePureBlackOutlineSide(colorScheme, alpha: 0.22),
+    final BorderRadius headerBorderRadius = isExpanded
+        ? BorderRadius.only(
+            topLeft: Radius.circular(collapsedRadius),
+            topRight: Radius.circular(collapsedRadius),
+            bottomLeft: const Radius.circular(kM3eInnerRadius),
+            bottomRight: const Radius.circular(kM3eInnerRadius),
           )
-        : RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(collapsedRadius)),
-            side: m3ePureBlackOutlineSide(colorScheme, alpha: 0.22),
-          );
+        : BorderRadius.all(Radius.circular(collapsedRadius));
+    final ShapeBorder shape = RoundedRectangleBorder(
+      borderRadius: headerBorderRadius,
+      side: m3ePureBlackOutlineSide(colorScheme, alpha: 0.22),
+    );
     final Widget countLabel = Text(
       countText ?? count.toString(),
       style: theme.textTheme.bodyMedium?.copyWith(
@@ -179,10 +179,14 @@ class M3eCollapsibleGroupHeader extends StatelessWidget {
       child: Semantics(
         button: true,
         expanded: isExpanded,
-        child: InkWell(
-          onTap: onTap,
+        child: ControllerLongPressTarget(
           onLongPress: onLongPress,
-          child: SizedBox(
+          child: TvFocusRing(
+            borderRadius: headerBorderRadius,
+            child: InkWell(
+              onTap: onTap,
+              onLongPress: onLongPress,
+              child: SizedBox(
             height: SettingsProvider.collapsedHeaderHeight,
             child: Center(
               child: ListTile(
@@ -249,6 +253,8 @@ class M3eCollapsibleGroupHeader extends StatelessWidget {
               ),
             ),
           ),
+        ),
+        ),
         ),
       ),
     );

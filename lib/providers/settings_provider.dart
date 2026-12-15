@@ -1290,11 +1290,56 @@ class SettingsProvider with ChangeNotifier {
   }
 
   bool get updateButtonsAtTopOfAppPage {
-    return prefs?.getBool('updateButtonsAtTopOfAppPage') ?? false;
+    return prefs?.getBool('updateButtonsAtTopOfAppPage') ?? true;
   }
 
   set updateButtonsAtTopOfAppPage(bool value) {
     prefs?.setBool('updateButtonsAtTopOfAppPage', value);
+    notifyListeners();
+  }
+
+  /// Custom name for the first ("Home") folder tab and its header when
+  /// [showFoldersAsTabs] is enabled. Empty string means use the default
+  /// localized "Home" label.
+  String get homeTabName {
+    return (prefs?.getString('homeTabName') ?? '').trim();
+  }
+
+  set homeTabName(String value) {
+    final String trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      prefs?.remove('homeTabName');
+    } else {
+      prefs?.setString('homeTabName', trimmed);
+    }
+    notifyListeners();
+  }
+
+  /// Optional Material Symbols icon ID for the first ("Home") folder tab.
+  /// `null` means use the default rounded Home symbol.
+  String? get homeTabIcon {
+    final String? raw = prefs?.getString('homeTabIcon')?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    return raw;
+  }
+
+  set homeTabIcon(String? value) {
+    final String? trimmed = value?.trim();
+    if (trimmed == null || trimmed.isEmpty) {
+      prefs?.remove('homeTabIcon');
+    } else {
+      prefs?.setString('homeTabIcon', trimmed);
+    }
+    notifyListeners();
+  }
+
+  /// When true, swaps gamepad A and B actions (B = confirm, A = back).
+  bool get swapControllerAB {
+    return prefs?.getBool('swapControllerAB') ?? false;
+  }
+
+  set swapControllerAB(bool value) {
+    prefs?.setBool('swapControllerAB', value);
     notifyListeners();
   }
 

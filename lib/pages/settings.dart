@@ -3072,6 +3072,7 @@ class _InteractionSection extends StatelessWidget {
     sp.rightSwipeAction,
     sp.leftSwipeAction,
     sp.tactileFeedbackEnabled,
+    sp.swapControllerAB,
   );
 
   @override
@@ -3113,6 +3114,12 @@ class _InteractionSection extends StatelessWidget {
           title: Text(tr('tactileFeedbackEnabled')),
           value: sp.tactileFeedbackEnabled,
           onChanged: (value) => sp.tactileFeedbackEnabled = value,
+        ),
+        AppSwitchListTile(
+          title: Text(tr('swapControllerAB')),
+          subtitle: Text(tr('swapControllerABSubtitle')),
+          value: sp.swapControllerAB,
+          onChanged: (value) => sp.swapControllerAB = value,
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(

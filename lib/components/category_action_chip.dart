@@ -2,7 +2,9 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:obtainium/components/app_smooth_surface.dart';
+import 'package:obtainium/components/ui_widgets.dart' show TvFocusRing;
 import 'package:obtainium/utils/category_icons.dart';
+import 'package:obtainium/utils/controller_navigation.dart';
 
 enum CategoryActionChipState {
   selected,
@@ -158,42 +160,48 @@ class CategoryActionChip extends StatelessWidget {
 
     return Padding(
       padding: outerPadding,
-      child: AppSmoothRoundedSurface(
-        backgroundColor: containerColor,
-        borderColor: borderSide.style == BorderStyle.none
-            ? null
-            : borderSide.color,
-        borderWidth: borderSide.width,
-        borderRadius: 999,
-        padding: EdgeInsetsDirectional.fromSTEB(
-          hasLeadingVisual ? 9 : 12,
-          6,
-          12,
-          6,
-        ),
-        onTap: onPressed,
+      child: ControllerLongPressTarget(
         onLongPress: onLongPress,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (avatar != null) ...[avatar, const SizedBox(width: 6)],
-            if (categoryIcon != null) ...[
-              CategorySymbolIcon(
-                icon: categoryIcon,
-                size: 16,
-                color: foregroundColor,
-              ),
-              const SizedBox(width: 4),
-            ],
-            Text(
-              label,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: foregroundColor,
-                decoration: decoration,
-                fontWeight: fontWeight,
-              ),
+        child: TvFocusRing(
+          borderRadius: BorderRadius.circular(999),
+          child: AppSmoothRoundedSurface(
+            backgroundColor: containerColor,
+            borderColor: borderSide.style == BorderStyle.none
+                ? null
+                : borderSide.color,
+            borderWidth: borderSide.width,
+            borderRadius: 999,
+            padding: EdgeInsetsDirectional.fromSTEB(
+              hasLeadingVisual ? 9 : 12,
+              6,
+              12,
+              6,
             ),
-          ],
+            onTap: onPressed,
+            onLongPress: onLongPress,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (avatar != null) ...[avatar, const SizedBox(width: 6)],
+                if (categoryIcon != null) ...[
+                  CategorySymbolIcon(
+                    icon: categoryIcon,
+                    size: 16,
+                    color: foregroundColor,
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                Text(
+                  label,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: foregroundColor,
+                    decoration: decoration,
+                    fontWeight: fontWeight,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

@@ -26,6 +26,7 @@ import 'package:obtainium/providers/logs_provider.dart';
 import 'package:obtainium/providers/notifications_provider.dart';
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/providers/source_provider.dart';
+import 'package:obtainium/utils/controller_navigation.dart';
 import 'package:obtainium/utils/dynamic_color_utils.dart';
 import 'package:obtainium/widgets/app_toast.dart';
 import 'package:provider/provider.dart';
@@ -358,7 +359,10 @@ class _ObtainiumState extends State<Obtainium> with WidgetsBindingObserver {
   /// without one (D23). One instance: [MaterialApp.navigatorObservers] is
   /// rebuilt with the app, and an observer belongs to one Navigator.
   late final TvPopupFocusObserver _tvPopupFocusObserver = TvPopupFocusObserver(
-    () => mounted && context.read<SettingsProvider>().isTV,
+    () =>
+        mounted &&
+        (context.read<SettingsProvider>().isTV ||
+            ControllerNavigation.focusHighlightActive.value),
   );
 
   /// Registration currently applied to the periodic task, so [build] does not
@@ -1099,7 +1103,10 @@ class _ObtainiumState extends State<Obtainium> with WidgetsBindingObserver {
                 child: LegacyMaterialBridge(
                   child: AppUiScaler(
                     scale: settingsProvider.appUiScale,
-                    child: child ?? const SizedBox.shrink(),
+                    child: ControllerNavigationHost(
+                      navigatorKey: globalNavigatorKey,
+                      child: child ?? const SizedBox.shrink(),
+                    ),
                   ),
                 ),
               );

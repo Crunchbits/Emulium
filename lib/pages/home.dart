@@ -6,6 +6,7 @@ import 'package:app_links/app_links.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:obtainium/components/ui_widgets.dart' show TvFocusRing;
 import 'package:obtainium/layout_breakpoints.dart';
 import 'package:obtainium/custom_errors.dart';
 import 'package:obtainium/pages/add_app.dart';
@@ -20,6 +21,7 @@ import 'package:obtainium/providers/notifications_provider.dart';
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/providers/source_provider.dart';
 import 'package:obtainium/services/shared_url_receiver.dart';
+import 'package:obtainium/utils/controller_navigation.dart';
 import 'package:provider/provider.dart';
 
 /// The link import that pasted [text] holds, as one `obtainium://` link, or
@@ -343,6 +345,106 @@ class HomePageState extends State<HomePage> {
 
   final GlobalKey<_DirectionalIndexedStackState> _pageStackKey =
       GlobalKey<_DirectionalIndexedStackState>();
+  late final List<GlobalKey> _bottomNavItemKeys = List<GlobalKey>.generate(
+    pages.length,
+    (_) => GlobalKey(),
+  );
+  late final List<GlobalKey> _railNavItemKeys = List<GlobalKey>.generate(
+    pages.length,
+    (_) => GlobalKey(),
+  );
+  int? _lastScrubNavIndex;
+
+  int? _hitTestMainNavIndex(Offset globalPosition, {required bool isVertical}) {
+    final List<GlobalKey> keys = isVertical
+        ? _railNavItemKeys
+        : _bottomNavItemKeys;
+    int? bestIndex;
+    double bestDistance = double.infinity;
+    for (int i = 0; i < keys.length; i++) {
+      final BuildContext? ctx = keys[i].currentContext;
+      if (ctx == null) continue;
+      final RenderObject? ro = ctx.findRenderObject();
+      if (ro is! RenderBox || !ro.hasSize) continue;
+      final Offset topLeft = ro.localToGlobal(Offset.zero);
+      final Rect rect = topLeft & ro.size;
+      if (isVertical) {
+        if (globalPosition.dx < rect.left - 64 ||
+            globalPosition.dx > rect.right + 64) {
+          continue;
+        }
+        final double dist = (globalPosition.dy - rect.center.dy).abs();
+        if (dist < bestDistance) {
+          bestDistance = dist;
+          bestIndex = i;
+        }
+      } else {
+        if (globalPosition.dy < rect.top - 52 ||
+            globalPosition.dy > rect.bottom + 52) {
+          continue;
+        }
+        if (globalPosition.dx >= rect.left && globalPosition.dx <= rect.right) {
+          return i;
+        }
+        final double dist = (globalPosition.dx - rect.center.dx).abs();
+        if (dist < bestDistance) {
+          bestDistance = dist;
+          bestIndex = i;
+        }
+      }
+    }
+    return bestIndex;
+  }
+
+  void _handleMainNavScrubStart(
+    LongPressStartDetails details, {
+    required bool isVertical,
+  }) {
+    final int? hit = _hitTestMainNavIndex(
+      details.globalPosition,
+      isVertical: isVertical,
+    );
+    _lastScrubNavIndex = hit;
+    if (hit != null) {
+      hapticLightImpact();
+      final int currentIndex = selectedIndexHistory.isEmpty
+          ? 0
+          : selectedIndexHistory.last;
+      if (hit != currentIndex) {
+        unawaited(switchToPage(hit));
+      }
+    }
+  }
+
+  void _handleMainNavScrubMove(
+    LongPressMoveUpdateDetails details, {
+    required bool isVertical,
+  }) {
+    final int? hit = _hitTestMainNavIndex(
+      details.globalPosition,
+      isVertical: isVertical,
+    );
+    if (hit == null || hit == _lastScrubNavIndex) return;
+    _lastScrubNavIndex = hit;
+    hapticSelection();
+    unawaited(switchToPage(hit));
+  }
+
+  void _handleMainNavScrubEnd() {
+    _lastScrubNavIndex = null;
+  }
+
+  /// Cycles main navigation tabs with wrap-around (for gamepad LB / RB outside
+  /// the Apps folder-tab flow).
+  void cycleMainTab(int delta) {
+    final int currentIndex = selectedIndexHistory.isEmpty
+        ? 0
+        : selectedIndexHistory.last;
+    final int next = (currentIndex + delta) % pages.length;
+    final int wrapped = next < 0 ? next + pages.length : next;
+    hapticSelection();
+    unawaited(switchToPage(wrapped));
+  }
 
   void _onAppsPageFabStateChanged() {
     if (!mounted) return;
@@ -384,6 +486,14 @@ class HomePageState extends State<HomePage> {
     ),
   ];
 
+  ControllerScopeCallbacks? _controllerScope;
+
+  AppsPageState? get _appsPageState =>
+      (pages[0].widget.key as GlobalKey<AppsPageState>).currentState;
+
+  int get _activeTabIndex =>
+      selectedIndexHistory.isEmpty ? 0 : selectedIndexHistory.last;
+
   @override
   void initState() {
     super.initState();
@@ -391,6 +501,58 @@ class HomePageState extends State<HomePage> {
     // Tapping a single-app update notification opens that listing (upstream
     // #3190). One that launched the app is handed over once this registers.
     NotificationsProvider.onOpenAppRequested = _openAppFromNotification;
+    _controllerScope = ControllerScopeCallbacks(
+      onShoulderLeft: () {
+        if (_activeTabIndex == 0 &&
+            (_appsPageState?.cycleFolderTab(-1) ?? false)) {
+          return true;
+        }
+        cycleMainTab(-1);
+        return true;
+      },
+      onShoulderRight: () {
+        if (_activeTabIndex == 0 &&
+            (_appsPageState?.cycleFolderTab(1) ?? false)) {
+          return true;
+        }
+        cycleMainTab(1);
+        return true;
+      },
+      onTriggerLeft: () {
+        if (_activeTabIndex == 0) {
+          return _appsPageState?.scrollToTop() ?? false;
+        }
+        return false;
+      },
+      onTriggerRight: () {
+        if (_activeTabIndex == 0) {
+          return _appsPageState?.scrollToBottom() ?? false;
+        }
+        return false;
+      },
+      onSearch: () {
+        if (_activeTabIndex == 0) {
+          return _appsPageState?.openSearchFromController() ?? false;
+        }
+        return false;
+      },
+      onEdit: () {
+        if (_activeTabIndex == 0) {
+          return _appsPageState?.editFocusedOrSelectedAppFromController() ??
+              false;
+        }
+        return false;
+      },
+      onStartAction: () {
+        if (_activeTabIndex == 0) {
+          return _appsPageState
+                  ?.openOrInstallFocusedOrSelectedAppFromController() ??
+              false;
+        }
+        return false;
+      },
+    );
+    ControllerNavigation.pushScope(_controllerScope!);
   }
 
   @override
@@ -894,70 +1056,89 @@ class HomePageState extends State<HomePage> {
       }
     }
 
-    final Widget pillRow = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: List.generate(pages.length, (int index) {
-        final bool isSelected = selectedIndex == index;
-        final page = pages[index];
+    final Widget pillRow = GestureDetector(
+      key: const ValueKey<String>('main-nav-pill-scrub-gesture'),
+      behavior: HitTestBehavior.translucent,
+      onLongPressStart: (details) =>
+          _handleMainNavScrubStart(details, isVertical: false),
+      onLongPressMoveUpdate: (details) =>
+          _handleMainNavScrubMove(details, isVertical: false),
+      onLongPressEnd: (_) => _handleMainNavScrubEnd(),
+      onLongPressCancel: _handleMainNavScrubEnd,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: List.generate(pages.length, (int index) {
+          final bool isSelected = selectedIndex == index;
+          final page = pages[index];
 
-        final Widget iconWidget = Icon(
-          page.icon,
-          size: 21,
-          color: isSelected
-              ? scheme.onPrimaryContainer
-              : scheme.onSurfaceVariant,
-        );
+          final Widget iconWidget = Icon(
+            page.icon,
+            size: 21,
+            color: isSelected
+                ? scheme.onPrimaryContainer
+                : scheme.onSurfaceVariant,
+          );
 
-        return InkWell(
-          borderRadius: BorderRadius.circular(22),
-          onTap: () async {
-            hapticSelection();
-            unawaited(switchToPage(index));
-          },
-          child: AnimatedContainer(
-            // M3 expressive (emphasized) motion, matched to the page transition
-            // above so the selection indicator settles in sync with the page.
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeInOutCubicEmphasized,
-            margin: const EdgeInsets.symmetric(horizontal: 2.0),
-            padding: EdgeInsets.symmetric(
-              horizontal: isSelected ? 15.0 : 11.0,
-              vertical: 10.0,
-            ),
-            decoration: BoxDecoration(
-              color: isSelected ? scheme.primaryContainer : Colors.transparent,
+          return KeyedSubtree(
+            key: _bottomNavItemKeys[index],
+            child: TvFocusRing(
               borderRadius: BorderRadius.circular(22),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                iconWidget,
-                ClipRect(
-                  child: AnimatedSize(
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeInOutCubicEmphasized,
-                    child: isSelected
-                        ? Padding(
-                            padding: const EdgeInsets.only(left: 7.0),
-                            child: Text(
-                              page.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.clip,
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                                color: scheme.onPrimaryContainer,
-                              ),
-                            ),
-                          )
-                        : const SizedBox.shrink(),
+              child: InkWell(
+                key: ValueKey<String>('main-nav-tab-$index'),
+                borderRadius: BorderRadius.circular(22),
+                onTap: () async {
+                  hapticSelection();
+                  unawaited(switchToPage(index));
+                },
+                child: AnimatedContainer(
+                  // M3 expressive (emphasized) motion, matched to the page transition
+                  // above so the selection indicator settles in sync with the page.
+                  duration: const Duration(milliseconds: 300),
+                  curve: Curves.easeInOutCubicEmphasized,
+                  margin: const EdgeInsets.symmetric(horizontal: 2.0),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isSelected ? 15.0 : 11.0,
+                    vertical: 10.0,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? scheme.primaryContainer
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      iconWidget,
+                      ClipRect(
+                        child: AnimatedSize(
+                          duration: const Duration(milliseconds: 300),
+                          curve: Curves.easeInOutCubicEmphasized,
+                          child: isSelected
+                              ? Padding(
+                                  padding: const EdgeInsets.only(left: 7.0),
+                                  child: Text(
+                                    page.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.clip,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: scheme.onPrimaryContainer,
+                                    ),
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
-        );
-      }),
+          );
+        }),
+      ),
     );
 
     final Widget pillContent = Padding(
@@ -1108,6 +1289,8 @@ class HomePageState extends State<HomePage> {
         s.progressiveBlurEnabled,
         s.alwaysUsePhoneLayout,
         s.showFoldersAsTabs,
+        s.homeTabName,
+        s.homeTabIcon,
         Object.hashAll(
           s.appFolders.map((f) => Object.hash(f.id, f.name, f.iconId)),
         ),
@@ -1212,12 +1395,15 @@ class HomePageState extends State<HomePage> {
           // and build only the destination list the current layout actually
           // uses instead of both every frame.
           Widget navIcon(MapEntry<int, NavigationPageItem> entry) =>
-              entry.key == 0 && updateCount > 0
-              ? Badge(
-                  label: Text(updateCount.toString()),
-                  child: Icon(entry.value.icon),
-                )
-              : Icon(entry.value.icon);
+              KeyedSubtree(
+                key: _railNavItemKeys[entry.key],
+                child: entry.key == 0 && updateCount > 0
+                    ? Badge(
+                        label: Text(updateCount.toString()),
+                        child: Icon(entry.value.icon),
+                      )
+                    : Icon(entry.value.icon),
+              );
 
           // NavigationRailDestination.selectedIcon defaults to [icon] when
           // omitted, so the previous explicit duplicate isn't needed.
@@ -1259,26 +1445,45 @@ class HomePageState extends State<HomePage> {
                     builder: (BuildContext context) {
                       return Row(
                         children: [
-                          MediaQuery(
-                            data: MediaQuery.of(context).copyWith(
-                              padding: MediaQuery.of(context).padding.copyWith(
-                                left: MediaQuery.of(context).padding.left > 0
-                                    ? 24.0
-                                    : 0.0,
-                                right: MediaQuery.of(context).padding.right > 0
-                                    ? 24.0
-                                    : 0.0,
-                              ),
+                          GestureDetector(
+                            key: const ValueKey<String>(
+                              'main-nav-rail-scrub-gesture',
                             ),
-                            child: NavigationRail(
-                              selectedIndex: homeNavSelectedIndex,
-                              onDestinationSelected: (int index) async {
-                                hapticSelection();
-                                unawaited(switchToPage(index));
-                              },
-                              labelType: NavigationRailLabelType.all,
-                              destinations: homeNavRailDestinations,
-                              backgroundColor: scheme.surface,
+                            behavior: HitTestBehavior.translucent,
+                            onLongPressStart: (details) =>
+                                _handleMainNavScrubStart(
+                                  details,
+                                  isVertical: true,
+                                ),
+                            onLongPressMoveUpdate: (details) =>
+                                _handleMainNavScrubMove(
+                                  details,
+                                  isVertical: true,
+                                ),
+                            onLongPressEnd: (_) => _handleMainNavScrubEnd(),
+                            onLongPressCancel: _handleMainNavScrubEnd,
+                            child: MediaQuery(
+                              data: MediaQuery.of(context).copyWith(
+                                padding: MediaQuery.of(context).padding.copyWith(
+                                  left: MediaQuery.of(context).padding.left > 0
+                                      ? 24.0
+                                      : 0.0,
+                                  right:
+                                      MediaQuery.of(context).padding.right > 0
+                                      ? 24.0
+                                      : 0.0,
+                                ),
+                              ),
+                              child: NavigationRail(
+                                selectedIndex: homeNavSelectedIndex,
+                                onDestinationSelected: (int index) async {
+                                  hapticSelection();
+                                  unawaited(switchToPage(index));
+                                },
+                                labelType: NavigationRailLabelType.all,
+                                destinations: homeNavRailDestinations,
+                                backgroundColor: scheme.surface,
+                              ),
                             ),
                           ),
                           VerticalDivider(
@@ -1337,6 +1542,10 @@ class HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    if (_controllerScope != null) {
+      ControllerNavigation.popScope(_controllerScope!);
+      _controllerScope = null;
+    }
     if (NotificationsProvider.onOpenAppRequested == _openAppFromNotification) {
       NotificationsProvider.onOpenAppRequested = null;
     }

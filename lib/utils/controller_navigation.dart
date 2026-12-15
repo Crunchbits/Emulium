@@ -1,0 +1,505 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:obtainium/providers/settings_provider.dart';
+import 'package:provider/provider.dart';
+
+/// Intent dispatched when the user presses gamepad **Select**
+/// (`LogicalKeyboardKey.gameButtonSelect`) to trigger the long-press action on
+/// the currently focused element.
+class ControllerLongPressIntent extends Intent {
+  const ControllerLongPressIntent();
+}
+
+/// Registers a long-press callback that gamepad **Select** can invoke when
+/// focus is inside [child].
+class ControllerLongPressTarget extends StatelessWidget {
+  const ControllerLongPressTarget({
+    super.key,
+    required this.onLongPress,
+    required this.child,
+  });
+
+  final VoidCallback? onLongPress;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final VoidCallback? handler = onLongPress;
+    if (handler == null) return child;
+    return Actions(
+      actions: <Type, Action<Intent>>{
+        ControllerLongPressIntent: CallbackAction<ControllerLongPressIntent>(
+          onInvoke: (ControllerLongPressIntent _) {
+            hapticLightImpact();
+            handler();
+            return null;
+          },
+        ),
+      },
+      child: child,
+    );
+  }
+}
+
+/// Callback table pushed by an active page or modal sheet onto
+/// [ControllerNavigation] so gamepad buttons act on the topmost surface first.
+class ControllerScopeCallbacks {
+  ControllerScopeCallbacks({
+    this.onShoulderLeft,
+    this.onShoulderRight,
+    this.onTriggerLeft,
+    this.onTriggerRight,
+    this.onSearch,
+    this.onEdit,
+    this.onStartAction,
+    this.onBack,
+  });
+
+  /// Return `true` if handled, `false` to bubble down to the next scope.
+  final bool Function()? onShoulderLeft;
+  final bool Function()? onShoulderRight;
+  final bool Function()? onTriggerLeft;
+  final bool Function()? onTriggerRight;
+  final bool Function()? onSearch;
+  final bool Function()? onEdit;
+  final bool Function()? onStartAction;
+  final bool Function()? onBack;
+}
+
+/// Central controller / gamepad navigation state, platform bridge, and
+/// LIFO scope dispatcher.
+class ControllerNavigation {
+  ControllerNavigation._();
+
+  static const MethodChannel uiPlatformChannel = MethodChannel(
+    'dev.imranr.obtainium/ui_platform',
+  );
+
+  /// Whether directional/controller navigation is currently active and
+  /// high-contrast focus highlights should be rendered. Automatically turns
+  /// on when controller/D-pad input arrives and off on touch.
+  static final ValueNotifier<bool> focusHighlightActive = ValueNotifier<bool>(
+    false,
+  );
+
+  /// Tracks the currently controller-focused app listing key on [AppsPage]
+  /// (so `X` = Edit and `Start` = Open/Install act on the focused row).
+  static String? focusedAppListingKey;
+
+  static final List<ControllerScopeCallbacks> _scopes =
+      <ControllerScopeCallbacks>[];
+
+  static int? _lastSyncedWindowBgArgb;
+  static bool _channelBound = false;
+
+  static void pushScope(ControllerScopeCallbacks scope) {
+    _scopes.remove(scope);
+    _scopes.add(scope);
+  }
+
+  static void popScope(ControllerScopeCallbacks scope) {
+    _scopes.remove(scope);
+  }
+
+  /// Syncs the native Android activity window background color to match the
+  /// active Flutter surface color so orientation jumpcuts never flash.
+  static void syncWindowBackgroundColor(Color color) {
+    final int argb = color.toARGB32();
+    if (_lastSyncedWindowBgArgb == argb) return;
+    _lastSyncedWindowBgArgb = argb;
+    unawaited(
+      uiPlatformChannel
+          .invokeMethod<void>('setWindowBackgroundColor', <String, Object>{
+            'color': argb,
+          })
+          .catchError((Object _) {
+            // Ignored on non-Android platforms and widget tests.
+          }),
+    );
+  }
+
+  /// Ensures the platform method call handler is attached for native Android
+  /// analog trigger events (`AXIS_LTRIGGER` / `AXIS_RTRIGGER`).
+  static void ensurePlatformChannelBound() {
+    if (_channelBound) return;
+    _channelBound = true;
+    uiPlatformChannel.setMethodCallHandler((MethodCall call) async {
+      if (call.method == 'controllerTrigger') {
+        final Object? args = call.arguments;
+        final String? trigger = args is Map
+            ? args['trigger'] as String?
+            : null;
+        if (trigger == 'lt') {
+          activateFocusHighlight();
+          dispatchTriggerLeft();
+        } else if (trigger == 'rt') {
+          activateFocusHighlight();
+          dispatchTriggerRight();
+        }
+      }
+      return null;
+    });
+  }
+
+  static void activateFocusHighlight() {
+    if (!focusHighlightActive.value) {
+      focusHighlightActive.value = true;
+    }
+  }
+
+  static void deactivateFocusHighlight() {
+    if (focusHighlightActive.value) {
+      focusHighlightActive.value = false;
+    }
+  }
+
+  /// Scrolls a [ScrollController] smoothly (or jumps if very far / testing)
+  /// to top (`toBottom == false`) or bottom (`toBottom == true`).
+  static bool scrollControllerToEdge(
+    ScrollController? controller, {
+    required bool toBottom,
+  }) {
+    if (controller == null || !controller.hasClients) return false;
+    final ScrollPosition position = controller.position;
+    final double target = toBottom
+        ? position.maxScrollExtent
+        : position.minScrollExtent;
+    if ((position.pixels - target).abs() < 1.0) return true;
+    unawaited(
+      controller.animateTo(
+        target,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      ),
+    );
+    return true;
+  }
+
+  /// Fallback edge-scroll for whichever [Scrollable] encloses the currently
+  /// focused widget (works across Add App, Import/Export, Settings, sheets).
+  static bool scrollFocusedScrollableToEdge({required bool toBottom}) {
+    final BuildContext? focusCtx = FocusManager.instance.primaryFocus?.context;
+    if (focusCtx == null) return false;
+    final ScrollableState? scrollable = Scrollable.maybeOf(focusCtx);
+    if (scrollable == null) return false;
+    final ScrollPosition position = scrollable.position;
+    final double target = toBottom
+        ? position.maxScrollExtent
+        : position.minScrollExtent;
+    if ((position.pixels - target).abs() < 1.0) return true;
+    unawaited(
+      position.animateTo(
+        target,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      ),
+    );
+    return true;
+  }
+
+  static bool dispatchShoulderLeft() =>
+      _dispatchTopDown((ControllerScopeCallbacks s) => s.onShoulderLeft);
+
+  static bool dispatchShoulderRight() =>
+      _dispatchTopDown((ControllerScopeCallbacks s) => s.onShoulderRight);
+
+  static bool dispatchTriggerLeft() {
+    if (_dispatchTopDown((ControllerScopeCallbacks s) => s.onTriggerLeft)) {
+      return true;
+    }
+    return scrollFocusedScrollableToEdge(toBottom: false);
+  }
+
+  static bool dispatchTriggerRight() {
+    if (_dispatchTopDown((ControllerScopeCallbacks s) => s.onTriggerRight)) {
+      return true;
+    }
+    return scrollFocusedScrollableToEdge(toBottom: true);
+  }
+
+  static bool dispatchSearch() =>
+      _dispatchTopDown((ControllerScopeCallbacks s) => s.onSearch);
+
+  static bool dispatchEdit() =>
+      _dispatchTopDown((ControllerScopeCallbacks s) => s.onEdit);
+
+  static bool dispatchStartAction() =>
+      _dispatchTopDown((ControllerScopeCallbacks s) => s.onStartAction);
+
+  static bool dispatchBack(GlobalKey<NavigatorState>? navigatorKey) {
+    if (_dispatchTopDown((ControllerScopeCallbacks s) => s.onBack)) {
+      return true;
+    }
+    final NavigatorState? nav = navigatorKey?.currentState;
+    if (nav != null) {
+      unawaited(nav.maybePop());
+      return true;
+    }
+    return false;
+  }
+
+  static bool _dispatchTopDown(
+    bool Function()? Function(ControllerScopeCallbacks) selector,
+  ) {
+    for (int i = _scopes.length - 1; i >= 0; i--) {
+      final bool Function()? fn = selector(_scopes[i]);
+      if (fn != null && fn()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static bool isControllerOrDirectionalKey(LogicalKeyboardKey key) {
+    return key == LogicalKeyboardKey.arrowUp ||
+        key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowRight ||
+        key == LogicalKeyboardKey.tab ||
+        key == LogicalKeyboardKey.select ||
+        key == LogicalKeyboardKey.gameButtonA ||
+        key == LogicalKeyboardKey.gameButtonB ||
+        key == LogicalKeyboardKey.gameButtonX ||
+        key == LogicalKeyboardKey.gameButtonY ||
+        key == LogicalKeyboardKey.gameButtonLeft1 ||
+        key == LogicalKeyboardKey.gameButtonRight1 ||
+        key == LogicalKeyboardKey.gameButtonLeft2 ||
+        key == LogicalKeyboardKey.gameButtonRight2 ||
+        key == LogicalKeyboardKey.gameButtonStart ||
+        key == LogicalKeyboardKey.gameButtonSelect ||
+        key == LogicalKeyboardKey.gameButtonThumbLeft ||
+        key == LogicalKeyboardKey.gameButtonThumbRight;
+  }
+}
+
+/// App-wide host placed inside [MaterialApp.builder] that:
+/// 1. Syncs the native Android window background color to the current surface.
+/// 2. Tracks directional/controller input vs touch to toggle focus highlights.
+/// 3. Handles global gamepad buttons (A/B with swap setting, LB/RB, LT/RT,
+///    X, Y, Start, Select).
+class ControllerNavigationHost extends StatefulWidget {
+  const ControllerNavigationHost({
+    super.key,
+    required this.navigatorKey,
+    required this.child,
+  });
+
+  final GlobalKey<NavigatorState> navigatorKey;
+  final Widget child;
+
+  @override
+  State<ControllerNavigationHost> createState() =>
+      _ControllerNavigationHostState();
+}
+
+class _ControllerBackIntent extends Intent {
+  const _ControllerBackIntent();
+}
+
+class _ControllerShoulderLeftIntent extends Intent {
+  const _ControllerShoulderLeftIntent();
+}
+
+class _ControllerShoulderRightIntent extends Intent {
+  const _ControllerShoulderRightIntent();
+}
+
+class _ControllerTriggerLeftIntent extends Intent {
+  const _ControllerTriggerLeftIntent();
+}
+
+class _ControllerTriggerRightIntent extends Intent {
+  const _ControllerTriggerRightIntent();
+}
+
+class _ControllerSearchIntent extends Intent {
+  const _ControllerSearchIntent();
+}
+
+class _ControllerEditIntent extends Intent {
+  const _ControllerEditIntent();
+}
+
+class _ControllerStartIntent extends Intent {
+  const _ControllerStartIntent();
+}
+
+class _ControllerNavigationHostState extends State<ControllerNavigationHost> {
+  @override
+  void initState() {
+    super.initState();
+    ControllerNavigation.ensurePlatformChannelBound();
+    HardwareKeyboard.instance.addHandler(_handleHardwareKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
+    super.dispose();
+  }
+
+  bool _isEditableTextFocused() {
+    final BuildContext? ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null) return false;
+    if (ctx.widget is EditableText) return true;
+    return ctx.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  bool _focusFirstAvailableInActiveRoute() {
+    final BuildContext? navCtx = widget.navigatorKey.currentContext;
+    if (navCtx == null) return false;
+    final FocusScopeNode scope = FocusScope.of(navCtx);
+    return scope.focusInDirection(TraversalDirection.down) ||
+        scope.nextFocus();
+  }
+
+  bool _handleHardwareKey(KeyEvent event) {
+    if (!mounted) return false;
+    final LogicalKeyboardKey key = event.logicalKey;
+    if (ControllerNavigation.isControllerOrDirectionalKey(key)) {
+      ControllerNavigation.activateFocusHighlight();
+    }
+
+    if (event is! KeyDownEvent) return false;
+
+    // If the user presses a D-pad arrow while nothing is focused yet, focus
+    // the first focusable item so directional navigation starts immediately.
+    if (key == LogicalKeyboardKey.arrowUp ||
+        key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowRight) {
+      final FocusNode? primary = FocusManager.instance.primaryFocus;
+      if (primary == null || primary is FocusScopeNode) {
+        _focusFirstAvailableInActiveRoute();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool _watchSwapAB(BuildContext context) {
+    try {
+      return context.select<SettingsProvider, bool>(
+        (SettingsProvider s) => s.swapControllerAB,
+      );
+    } on ProviderNotFoundException {
+      return false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Color surfaceColor = Theme.of(context).colorScheme.surface;
+    ControllerNavigation.syncWindowBackgroundColor(surfaceColor);
+    final bool swapAB = _watchSwapAB(context);
+
+    final Map<ShortcutActivator, Intent> shortcuts =
+        <ShortcutActivator, Intent>{
+          const SingleActivator(LogicalKeyboardKey.gameButtonA): swapAB
+              ? const _ControllerBackIntent()
+              : const ActivateIntent(),
+          const SingleActivator(LogicalKeyboardKey.gameButtonB): swapAB
+              ? const ActivateIntent()
+              : const _ControllerBackIntent(),
+          const SingleActivator(LogicalKeyboardKey.gameButtonLeft1):
+              const _ControllerShoulderLeftIntent(),
+          const SingleActivator(LogicalKeyboardKey.gameButtonRight1):
+              const _ControllerShoulderRightIntent(),
+          const SingleActivator(LogicalKeyboardKey.gameButtonLeft2):
+              const _ControllerTriggerLeftIntent(),
+          const SingleActivator(LogicalKeyboardKey.gameButtonRight2):
+              const _ControllerTriggerRightIntent(),
+          const SingleActivator(LogicalKeyboardKey.gameButtonY):
+              const _ControllerSearchIntent(),
+          const SingleActivator(LogicalKeyboardKey.gameButtonX):
+              const _ControllerEditIntent(),
+          const SingleActivator(LogicalKeyboardKey.gameButtonStart):
+              const _ControllerStartIntent(),
+          const SingleActivator(LogicalKeyboardKey.gameButtonSelect):
+              const ControllerLongPressIntent(),
+        };
+
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (PointerDownEvent event) {
+        if (event.kind == PointerDeviceKind.touch) {
+          ControllerNavigation.deactivateFocusHighlight();
+        }
+      },
+      child: Shortcuts(
+        shortcuts: shortcuts,
+        child: Actions(
+          actions: <Type, Action<Intent>>{
+            _ControllerBackIntent: CallbackAction<_ControllerBackIntent>(
+              onInvoke: (_ControllerBackIntent _) {
+                if (_isEditableTextFocused()) {
+                  FocusManager.instance.primaryFocus?.unfocus();
+                  return null;
+                }
+                ControllerNavigation.dispatchBack(widget.navigatorKey);
+                return null;
+              },
+            ),
+            _ControllerShoulderLeftIntent:
+                CallbackAction<_ControllerShoulderLeftIntent>(
+                  onInvoke: (_ControllerShoulderLeftIntent _) {
+                    if (_isEditableTextFocused()) return null;
+                    ControllerNavigation.dispatchShoulderLeft();
+                    return null;
+                  },
+                ),
+            _ControllerShoulderRightIntent:
+                CallbackAction<_ControllerShoulderRightIntent>(
+                  onInvoke: (_ControllerShoulderRightIntent _) {
+                    if (_isEditableTextFocused()) return null;
+                    ControllerNavigation.dispatchShoulderRight();
+                    return null;
+                  },
+                ),
+            _ControllerTriggerLeftIntent:
+                CallbackAction<_ControllerTriggerLeftIntent>(
+                  onInvoke: (_ControllerTriggerLeftIntent _) {
+                    if (_isEditableTextFocused()) return null;
+                    ControllerNavigation.dispatchTriggerLeft();
+                    return null;
+                  },
+                ),
+            _ControllerTriggerRightIntent:
+                CallbackAction<_ControllerTriggerRightIntent>(
+                  onInvoke: (_ControllerTriggerRightIntent _) {
+                    if (_isEditableTextFocused()) return null;
+                    ControllerNavigation.dispatchTriggerRight();
+                    return null;
+                  },
+                ),
+            _ControllerSearchIntent: CallbackAction<_ControllerSearchIntent>(
+              onInvoke: (_ControllerSearchIntent _) {
+                if (_isEditableTextFocused()) return null;
+                ControllerNavigation.dispatchSearch();
+                return null;
+              },
+            ),
+            _ControllerEditIntent: CallbackAction<_ControllerEditIntent>(
+              onInvoke: (_ControllerEditIntent _) {
+                if (_isEditableTextFocused()) return null;
+                ControllerNavigation.dispatchEdit();
+                return null;
+              },
+            ),
+            _ControllerStartIntent: CallbackAction<_ControllerStartIntent>(
+              onInvoke: (_ControllerStartIntent _) {
+                if (_isEditableTextFocused()) return null;
+                ControllerNavigation.dispatchStartAction();
+                return null;
+              },
+            ),
+          },
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}

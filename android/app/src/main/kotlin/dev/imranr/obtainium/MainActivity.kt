@@ -22,6 +22,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
 import android.graphics.fonts.SystemFonts
@@ -39,11 +40,13 @@ import android.provider.DocumentsContract
 import android.system.Os
 import android.text.format.DateFormat
 import android.util.DisplayMetrics
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.core.content.FileProvider
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
-import io.flutter.embedding.android.RenderMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import lab.neruno.android_package_manager.toMap
@@ -70,6 +73,7 @@ private const val SHARE_CHANNEL = "dev.imranr.obtainium/share"
 private const val NOTIFICATIONS_CHANNEL = "dev.imranr.obtainium/notifications"
 private const val DIAGNOSTICS_CHANNEL = "dev.imranr.obtainium/diagnostics"
 private const val SHORTCUTS_CHANNEL = "dev.imranr.obtainium/shortcuts"
+private const val UI_PLATFORM_CHANNEL = "dev.imranr.obtainium/ui_platform"
 private const val DOWNLOAD_WAKE_LOCK_TAG = "ObtainX:DownloadWakeLock"
 private const val DOWNLOAD_WIFI_LOCK_TAG = "ObtainX:DownloadWifiLock"
 private const val NATIVE_CRASH_LOG_FILE = "obtainx-native-crashes.log"
@@ -328,8 +332,15 @@ class MainActivity : FlutterActivity() {
     private var updateCheckForegroundServiceHolds = 0
     private var openPersistedDocumentTreeResult: MethodChannel.Result? = null
     private var shareChannel: MethodChannel? = null
+    private var uiPlatformChannel: MethodChannel? = null
     private var initialSharedTextConsumed = false
     private var pendingSharedText: String? = null
+    private var analogLtPressed = false
+    private var analogRtPressed = false
+    private var lastDigitalLtTimeMs = 0L
+    private var lastDigitalRtTimeMs = 0L
+    private var activeStickKeyCode: Int = 0
+    private var stickRepeatRunnable: Runnable? = null
 
     // Off-main-thread executor for the device-apps queries. Enumerating
     // installed apps and rendering their icons is done here so the platform
@@ -341,14 +352,12 @@ class MainActivity : FlutterActivity() {
     private val storageExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    override fun getRenderMode(): RenderMode = RenderMode.texture
-
     override fun onCreate(savedInstanceState: Bundle?) {
         installNativeCrashHandler(this)
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             window.attributes = window.attributes.apply {
-                rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_CROSSFADE
+                rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT
             }
         }
         sweepOrphanedReleaseCache(applicationContext)
@@ -440,7 +449,103 @@ class MainActivity : FlutterActivity() {
             updateCheckForegroundServiceHolds -= 1
             UpdateCheckForegroundService.release()
         }
+        stopStickRepeat()
         super.onDestroy()
+    }
+
+    private fun stopStickRepeat() {
+        stickRepeatRunnable?.let { mainHandler.removeCallbacks(it) }
+        stickRepeatRunnable = null
+        activeStickKeyCode = 0
+    }
+
+    private fun dispatchSyntheticDpadKey(keyCode: Int) {
+        val now = SystemClock.uptimeMillis()
+        super.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        super.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            if (event.keyCode == KeyEvent.KEYCODE_BUTTON_L2) {
+                lastDigitalLtTimeMs = SystemClock.uptimeMillis()
+            } else if (event.keyCode == KeyEvent.KEYCODE_BUTTON_R2) {
+                lastDigitalRtTimeMs = SystemClock.uptimeMillis()
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        val source = ev.source
+        val isJoystickOrGamepad =
+            (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
+            (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+        if (isJoystickOrGamepad && ev.action == MotionEvent.ACTION_MOVE) {
+            val now = SystemClock.uptimeMillis()
+
+            // Analog triggers (LT / RT): many Android controllers report only
+            // AXIS_LTRIGGER/AXIS_BRAKE and AXIS_RTRIGGER/AXIS_GAS without
+            // sending KEYCODE_BUTTON_L2/R2. Deduplicate against digital L2/R2
+            // within 150ms so controllers that emit both never double-fire.
+            val ltVal = maxOf(
+                ev.getAxisValue(MotionEvent.AXIS_LTRIGGER),
+                ev.getAxisValue(MotionEvent.AXIS_BRAKE),
+            )
+            if (!analogLtPressed && ltVal >= 0.5f) {
+                analogLtPressed = true
+                if (now - lastDigitalLtTimeMs > 150L) {
+                    uiPlatformChannel?.invokeMethod("controllerTrigger", mapOf("trigger" to "lt"))
+                }
+            } else if (analogLtPressed && ltVal < 0.25f) {
+                analogLtPressed = false
+            }
+
+            val rtVal = maxOf(
+                ev.getAxisValue(MotionEvent.AXIS_RTRIGGER),
+                ev.getAxisValue(MotionEvent.AXIS_GAS),
+            )
+            if (!analogRtPressed && rtVal >= 0.5f) {
+                analogRtPressed = true
+                if (now - lastDigitalRtTimeMs > 150L) {
+                    uiPlatformChannel?.invokeMethod("controllerTrigger", mapOf("trigger" to "rt"))
+                }
+            } else if (analogRtPressed && rtVal < 0.25f) {
+                analogRtPressed = false
+            }
+
+            // Left analog stick navigation with deadzone + repeat so it
+            // traverses Flutter focus cleanly alongside the D-pad.
+            val axisX = ev.getAxisValue(MotionEvent.AXIS_X)
+            val axisY = ev.getAxisValue(MotionEvent.AXIS_Y)
+            val absX = abs(axisX)
+            val absY = abs(axisY)
+            val nextStickKeyCode = when {
+                absX >= 0.55f && absX >= absY ->
+                    if (axisX < 0f) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+                absY >= 0.55f && absY > absX ->
+                    if (axisY < 0f) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
+                absX < 0.35f && absY < 0.35f -> 0
+                else -> activeStickKeyCode
+            }
+            if (nextStickKeyCode != activeStickKeyCode) {
+                stopStickRepeat()
+                if (nextStickKeyCode != 0) {
+                    activeStickKeyCode = nextStickKeyCode
+                    dispatchSyntheticDpadKey(nextStickKeyCode)
+                    val repeater = object : Runnable {
+                        override fun run() {
+                            if (activeStickKeyCode != nextStickKeyCode) return
+                            dispatchSyntheticDpadKey(nextStickKeyCode)
+                            mainHandler.postDelayed(this, 130L)
+                        }
+                    }
+                    stickRepeatRunnable = repeater
+                    mainHandler.postDelayed(repeater, 340L)
+                }
+            }
+        }
+        return super.dispatchGenericMotionEvent(ev)
     }
 
     override fun onResume() {
@@ -968,12 +1073,30 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        uiPlatformChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            UI_PLATFORM_CHANNEL,
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setWindowBackgroundColor" -> {
+                        val argb = (call.argument<Number>("color"))?.toInt()
+                        if (argb != null) {
+                            window.setBackgroundDrawable(ColorDrawable(argb))
+                        }
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
         deliverPendingSharedText()
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         resetNotificationChannel(null)
         installerChannel = null
+        uiPlatformChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

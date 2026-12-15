@@ -178,14 +178,14 @@ void main() {
     await openPage(tester, _app(failedChecks: 6), installed: false);
     await settle(tester);
     expect(marker, findsOneWidget);
-    // On the Latest row, not a row of its own.
+    // On the Version row, not a row of its own.
     expect(find.text(tr('updateHealth')), findsNothing);
-    final Finder latestRow = find.ancestor(
-      of: find.text(tr('latest')),
+    final Finder versionRow = find.ancestor(
+      of: find.text(tr('versionRowLabel')),
       matching: find.byType(Row),
     );
     expect(
-      find.descendant(of: latestRow.first, matching: marker),
+      find.descendant(of: versionRow.first, matching: marker),
       findsOneWidget,
     );
     // Not a Needs attention notice: that's for what blocks an update.

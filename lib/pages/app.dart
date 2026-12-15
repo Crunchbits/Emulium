@@ -19,7 +19,8 @@ import 'package:obtainium/components/app_page_section_title.dart';
 import 'package:obtainium/components/app_smooth_surface.dart';
 import 'package:obtainium/components/category_action_chip.dart';
 import 'package:obtainium/components/category_icon_picker.dart';
-import 'package:obtainium/components/ui_widgets.dart' show ExplainedWhenOff;
+import 'package:obtainium/components/ui_widgets.dart'
+    show ExplainedWhenOff, TvFocusRing;
 import 'package:obtainium/pages/additional_options_page.dart';
 import 'package:obtainium/pages/page_route_slide_up.dart';
 import 'package:obtainium/theme/app_dialog_theme.dart';
@@ -27,6 +28,7 @@ import 'package:obtainium/theme/app_form_field_styles.dart';
 import 'package:obtainium/theme/app_page_icon_colors.dart';
 import 'package:obtainium/theme/app_theme_accent.dart';
 import 'package:obtainium/utils/category_icons.dart';
+import 'package:obtainium/utils/controller_navigation.dart';
 import 'package:obtainium/utils/format_utils.dart';
 import 'package:obtainium/widgets/app_toast.dart';
 import 'package:obtainium/widgets/help_hint_icon.dart';
@@ -1223,8 +1225,56 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
     }
   }
 
+  ControllerScopeCallbacks? _controllerScope;
+
+  bool scrollToTop() => ControllerNavigation.scrollControllerToEdge(
+    _appPageScrollController,
+    toBottom: false,
+  );
+
+  bool scrollToBottom() => ControllerNavigation.scrollControllerToEdge(
+    _appPageScrollController,
+    toBottom: true,
+  );
+
+  bool startEditFromController() {
+    if (!mounted || _editMode) return false;
+    final AppsProvider appsProvider = context.read<AppsProvider>();
+    final AppInMemory? appData = appsProvider.apps[widget.appId];
+    if (appData == null) return false;
+    _startEdit(appData, appsProvider);
+    return true;
+  }
+
+  bool openOrInstallFromController() {
+    if (!mounted || _editMode) return false;
+    final AppsProvider appsProvider = context.read<AppsProvider>();
+    final AppInMemory? appData = appsProvider.apps[widget.appId];
+    if (appData == null) return false;
+    if (appData.app.installedVersion != null) {
+      hapticSelection();
+      unawaited(packageManager.openApp(appData.app.id));
+      return true;
+    }
+    hapticHeavyImpact();
+    unawaited(
+      appsProvider
+          .downloadAndInstallLatestApps(
+            <String>[appData.listingKey],
+            context,
+            dialogTheme: _cachedPageTheme,
+          )
+          .catchError((Object _) => <String>[]),
+    );
+    return true;
+  }
+
   @override
   void dispose() {
+    if (_controllerScope != null) {
+      ControllerNavigation.popScope(_controllerScope!);
+      _controllerScope = null;
+    }
     WidgetsBinding.instance.removeObserver(this);
     _cancelPendingDetailPageAutoCheck();
     _nameController.dispose();
@@ -2310,6 +2360,15 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (!widget.isEmbedded) {
+      _controllerScope = ControllerScopeCallbacks(
+        onTriggerLeft: scrollToTop,
+        onTriggerRight: scrollToBottom,
+        onEdit: startEditFromController,
+        onStartAction: openOrInstallFromController,
+      );
+      ControllerNavigation.pushScope(_controllerScope!);
+    }
     unawaited(_refreshUses24HourFormat());
     unawaited(_refreshDowngradeModuleInstalled());
     // Cached per Android package, which is not the listing key once a package
@@ -3462,15 +3521,28 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
       );
     }
 
-    Widget versionRow(
-      BuildContext ctx,
-      String label,
-      String value, {
+    Widget mergedVersionRow(
+      BuildContext ctx, {
+      required String installedValue,
+      required String latestValue,
+      required bool collapseToSingle,
       bool pseudoVersion = false,
       bool versionCode = false,
       String? osInstalledVersion,
+      bool skipActive = false,
+      bool filtered = false,
       Widget? trailing,
     }) {
+      final TextStyle? versionTextStyle = Theme.of(ctx).textTheme.bodySmall
+          ?.copyWith(
+            fontFamily: 'monospace',
+            fontWeight: FontWeight.w500,
+            fontSize: 14,
+            fontStyle: pseudoVersion ? FontStyle.italic : null,
+          );
+      final String combinedDisplay = collapseToSingle
+          ? installedValue
+          : '$installedValue \u2192 $latestValue';
       return Padding(
         padding: const EdgeInsets.only(bottom: 6),
         child: Row(
@@ -3482,7 +3554,7 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
             SizedBox(
               width: _versionRowLabelWidth,
               child: Text(
-                label,
+                tr('versionRowLabel'),
                 style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                   color: Theme.of(ctx).colorScheme.onSurfaceVariant,
                   fontSize: 12,
@@ -3496,15 +3568,7 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
                 spacing: 8,
                 runSpacing: 4,
                 children: [
-                  SelectableText(
-                    value,
-                    style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                      fontFamily: 'monospace',
-                      fontWeight: FontWeight.w500,
-                      fontSize: 14,
-                      fontStyle: pseudoVersion ? FontStyle.italic : null,
-                    ),
-                  ),
+                  SelectableText(combinedDisplay, style: versionTextStyle),
                   if (pseudoVersion) versionChip(ctx, tr('pseudoVersion')),
                   if (versionCode) versionChip(ctx, tr('versionCode')),
                   if (pseudoVersion &&
@@ -3518,55 +3582,6 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
                         fontWeight: FontWeight.w500,
                       ),
                     ),
-                  ?trailing,
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    Widget versionLatestRow(
-      BuildContext ctx,
-      String value, {
-      required bool skipActive,
-      bool filtered = false,
-      Widget? trailing,
-    }) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: Row(
-          // Centred, not baseline-aligned: a label that wraps to two lines in a
-          // longer locale would otherwise pin the value to its first line and
-          // leave it floating at the top of the row.
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            SizedBox(
-              width: _versionRowLabelWidth,
-              child: Text(
-                tr('latest'),
-                style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                  fontSize: 12,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  SelectableText(
-                    value,
-                    style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                      fontFamily: 'monospace',
-                      fontWeight: FontWeight.w500,
-                      fontSize: 14,
-                    ),
-                  ),
                   if (skipActive) versionChip(ctx, tr('latestVersionSkipped')),
                   if (filtered) versionChip(ctx, tr('filtered')),
                   ?trailing,
@@ -3784,8 +3799,20 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
         vertical: 14,
       );
       const Size expressiveMinimumSize = Size(48, 52);
+      final App? appForMenuCheck = app?.app;
+      final bool hasSkipOverflowMenu =
+          appForMenuCheck != null &&
+          appForMenuCheck.installedVersion != null &&
+          (appHasActionableUpdate(appForMenuCheck) ||
+              versionOrderUncertainUpdate(appForMenuCheck) ||
+              isSkipActiveForCurrentLatest(appForMenuCheck));
       final RoundedRectangleBorder expressiveShape = RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(expressiveRadius),
+        borderRadius: hasSkipOverflowMenu
+            ? const BorderRadiusDirectional.horizontal(
+                start: Radius.circular(expressiveRadius),
+                end: Radius.circular(8),
+              )
+            : BorderRadius.circular(expressiveRadius),
       );
       const Size expressiveMaximumSize = Size(double.infinity, 52);
       final ButtonStyle expressiveFilled = FilledButton.styleFrom(
@@ -3994,18 +4021,11 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
       final String reinstallLabel = sizeAnnotated(tr('reinstall'));
 
       Widget wrapPrimaryBarWithSkip(Widget primaryBar) {
-        final Widget bar = primaryBar;
         final App? appForSkip = app?.app;
-        if (appForSkip == null || appForSkip.installedVersion == null) {
-          return bar;
-        }
-        final bool showSkipToggle =
-            appHasActionableUpdate(appForSkip) ||
-            versionOrderUncertainUpdate(appForSkip) ||
-            isSkipActiveForCurrentLatest(appForSkip);
-        if (!showSkipToggle) {
-          return bar;
-        }
+        final bool showOpenButton =
+            app != null && app.app.installedVersion != null;
+        final bool showSkipToggle = hasSkipOverflowMenu && appForSkip != null;
+
         Future<void> toggleSkipVersion() async {
           if (app == null) return;
           final App copy = app.app.deepCopy();
@@ -4028,22 +4048,147 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
           }
         }
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            bar,
-            Center(
-              child: TextButton(
-                onPressed: actionBlocked ? null : () => toggleSkipVersion(),
-                child: Text(
-                  isSkipActiveForCurrentLatest(appForSkip)
-                      ? tr('unskipVersion')
-                      : tr('skipVersion'),
+        final ButtonStyle openButtonStyle = FilledButton.styleFrom(
+          minimumSize: expressiveMinimumSize,
+          maximumSize: expressiveMaximumSize,
+          padding: expressivePadding,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(expressiveRadius),
+          ),
+          backgroundColor: actionTheme.colorScheme.secondaryContainer,
+          foregroundColor: actionTheme.colorScheme.onSecondaryContainer,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        );
+
+        Widget primarySection = primaryBar;
+        if (showSkipToggle) {
+          final bool menuEnabled = !actionBlocked;
+          final Color menuBg = menuEnabled
+              ? actionTheme.colorScheme.primary
+              : actionTheme.colorScheme.onSurface.withAlpha(31);
+          final Color menuFg = menuEnabled
+              ? actionTheme.colorScheme.onPrimary
+              : actionTheme.colorScheme.onSurface.withAlpha(97);
+          final bool isSkipped = isSkipActiveForCurrentLatest(appForSkip);
+          primarySection = Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: TvFocusRing(
+                  borderRadius: const BorderRadiusDirectional.horizontal(
+                    start: Radius.circular(expressiveRadius),
+                    end: Radius.circular(8),
+                  ),
+                  child: primaryBar,
                 ),
               ),
-            ),
-          ],
+              const SizedBox(width: 2),
+              SizedBox(
+                width: 48,
+                child: TvFocusRing(
+                  borderRadius: const BorderRadiusDirectional.horizontal(
+                    start: Radius.circular(8),
+                    end: Radius.circular(expressiveRadius),
+                  ),
+                  child: Material(
+                    color: menuBg,
+                    elevation: menuEnabled ? 1 : 0,
+                    shadowColor: actionTheme.colorScheme.shadow,
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadiusDirectional.horizontal(
+                        start: Radius.circular(8),
+                        end: Radius.circular(expressiveRadius),
+                      ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: PopupMenuButton<String>(
+                      key: const ValueKey<String>('app_update_overflow_menu'),
+                      enabled: menuEnabled,
+                      tooltip: MaterialLocalizations.of(
+                        themeContext,
+                      ).showMenuTooltip,
+                      padding: EdgeInsets.zero,
+                      icon: Icon(Icons.more_vert_rounded, color: menuFg),
+                      onSelected: (String value) {
+                        if (value == 'toggle_skip') {
+                          unawaited(toggleSkipVersion());
+                        }
+                      },
+                      itemBuilder: (BuildContext menuContext) => [
+                        PopupMenuItem<String>(
+                          value: 'toggle_skip',
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                isSkipped
+                                    ? Icons.undo_rounded
+                                    : Icons.skip_next_rounded,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 12),
+                              Flexible(
+                                child: Text(
+                                  isSkipped
+                                      ? tr('unskipVersion')
+                                      : tr('skipVersion'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        } else {
+          primarySection = TvFocusRing(
+            borderRadius: BorderRadius.circular(expressiveRadius),
+            child: primaryBar,
+          );
+        }
+
+        if (!showOpenButton && !showSkipToggle) {
+          return primarySection;
+        }
+
+        return SizedBox(
+          height: 52,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (showOpenButton) ...[
+                Expanded(
+                  flex: 1,
+                  child: TvFocusRing(
+                    borderRadius: BorderRadius.circular(expressiveRadius),
+                    child: FilledButton.tonal(
+                      key: const ValueKey<String>('app_detail_open_button'),
+                      style: openButtonStyle,
+                      onPressed: () {
+                        hapticSelection();
+                        packageManager.openApp(app.app.id);
+                      },
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.center,
+                        child: Text(
+                          tr('open'),
+                          maxLines: 1,
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(flex: showOpenButton ? 2 : 1, child: primarySection),
+            ],
+          ),
         );
       }
 
@@ -4674,13 +4819,11 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
       final versionCardChildren = <Widget>[];
       if (undeterminedTrackOnlyInstalled) {
         versionCardChildren.add(
-          versionRow(pageThemeContext, tr('installed'), tr('unknown')),
-        );
-        versionCardChildren.add(
-          versionRow(
+          mergedVersionRow(
             pageThemeContext,
-            tr('latest'),
-            app?.app.latestVersion ?? '-',
+            installedValue: tr('unknown'),
+            latestValue: app?.app.latestVersion ?? '-',
+            collapseToSingle: false,
             trailing: updateHealthMarker(pageThemeContext, app),
           ),
         );
@@ -4723,33 +4866,43 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
           );
         }
       } else {
-        if (installed) {
-          versionCardChildren.add(
-            versionRow(
-              pageThemeContext,
-              tr('installed'),
-              app?.app.installedVersion ?? '',
-              pseudoVersion:
-                  app != null && isInstalledVersionPseudoForDisplay(app),
-              versionCode: app != null && app.app.usesVersionCodeAsOsVersion,
-              osInstalledVersion: app == null
-                  ? null
-                  : _realOsInstalledVersion(app),
-            ),
-          );
-        } else {
-          versionCardChildren.add(
-            versionRow(pageThemeContext, tr('installed'), tr('none')),
-          );
-        }
-        versionCardChildren.add(
-          versionLatestRow(
-            pageThemeContext,
+        final String installedDisplay = installed
+            ? (app?.app.installedVersion ?? '')
+            : tr('none');
+        final String latestDisplay =
             app != null && appHasNoMatchingRelease(app.app)
-                ? tr('none')
-                : latestVerStr.isEmpty
-                ? '-'
-                : latestVerStr,
+            ? tr('none')
+            : latestVerStr.isEmpty
+            ? '-'
+            : latestVerStr;
+        final bool versionsMatchForCollapse =
+            installed &&
+            app != null &&
+            installedDisplay.isNotEmpty &&
+            !appHasNoMatchingRelease(app.app) &&
+            (installedDisplay == latestDisplay ||
+                normalizeVersionLabel(installedDisplay) ==
+                    normalizeVersionLabel(latestDisplay)) &&
+            !appHasActionableUpdate(app.app) &&
+            !versionOrderUncertainUpdate(app.app) &&
+            !appOffersDowngrade(app.app);
+        versionCardChildren.add(
+          mergedVersionRow(
+            pageThemeContext,
+            installedValue: installedDisplay,
+            latestValue: latestDisplay,
+            collapseToSingle: versionsMatchForCollapse,
+            pseudoVersion:
+                installed &&
+                app != null &&
+                isInstalledVersionPseudoForDisplay(app),
+            versionCode:
+                installed &&
+                app != null &&
+                app.app.usesVersionCodeAsOsVersion,
+            osInstalledVersion: !installed || app == null
+                ? null
+                : _realOsInstalledVersion(app),
             skipActive: app != null && isSkipActiveForCurrentLatest(app.app),
             filtered: app != null && appHasActiveReleaseFilter(app.app),
             trailing: updateHealthMarker(pageThemeContext, app),
