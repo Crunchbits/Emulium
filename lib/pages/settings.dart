@@ -2035,6 +2035,7 @@ class _IntOptionSlider extends StatefulWidget {
     required this.read,
     required this.write,
     required this.labelFor,
+    this.icon,
   });
 
   final String title;
@@ -2042,6 +2043,7 @@ class _IntOptionSlider extends StatefulWidget {
   final int Function(SettingsProvider settings) read;
   final void Function(SettingsProvider settings, int value) write;
   final String Function(int value) labelFor;
+  final IconData? icon;
 
   @override
   State<_IntOptionSlider> createState() => _IntOptionSliderState();
@@ -2073,6 +2075,7 @@ class _IntOptionSliderState extends State<_IntOptionSlider> {
 
   @override
   Widget build(BuildContext context) {
+    final ColorScheme cs = Theme.of(context).colorScheme;
     final double sliderVal =
         _dragValue ??
         _valForValue(context.select<SettingsProvider, int>(widget.read));
@@ -2084,19 +2087,22 @@ class _IntOptionSliderState extends State<_IntOptionSlider> {
       setState(() => _dragValue = null);
     }
 
-    // No leading icon (the section title has one). The outer inset is 8 less
-    // than the card's, and the title row adds those 8 back, so the title
-    // lines up with the card's other rows and with the slider track.
+    // Without a leading icon, the outer inset is 8 less than the card's and
+    // the title row adds those 8 back so the title lines up with the card's
+    // other rows and with the slider track. With a leading icon, match
+    // [_UiScaleSlider] and [_CardCornerScaleSlider].
+    final double horizontalInset = widget.icon != null
+        ? kM3eSettingsCardHorizontalInset
+        : kM3eSettingsCardHorizontalInset - 8;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        kM3eSettingsCardHorizontalInset - 8,
-        8,
-        kM3eSettingsCardHorizontalInset - 8,
-        8,
-      ),
+      padding: EdgeInsets.fromLTRB(horizontalInset, 8, horizontalInset, 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          if (widget.icon != null) ...[
+            Icon(widget.icon, color: cs.onSurfaceVariant),
+            const SizedBox(width: 8),
+          ],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2308,6 +2314,7 @@ class _AppearanceSection extends StatelessWidget {
     sp.forcedLocale?.toLanguageTag(),
     sp.appUiScale,
     sp.cardCornerScale,
+    sp.notesPreviewMaxLines,
     sp.showAppWebpage,
     sp.updateButtonsAtTopOfAppPage,
     sp.highlightTouchTargets,
@@ -2339,6 +2346,16 @@ class _AppearanceSection extends StatelessWidget {
         _CustomFontTile(sp: sp),
         const _UiScaleSlider(),
         const _CardCornerScaleSlider(),
+        _IntOptionSlider(
+          key: const ValueKey<String>('notes_preview_max_lines'),
+          icon: Icons.notes_rounded,
+          title: tr('notesPreviewMaxLines'),
+          options: SettingsProvider.notesPreviewMaxLinesOptions,
+          read: (SettingsProvider s) => s.notesPreviewMaxLines,
+          write: (SettingsProvider s, int lines) =>
+              s.notesPreviewMaxLines = lines,
+          labelFor: (int lines) => plural('notesPreviewLinesCount', lines),
+        ),
         AppSwitchListTile(
           title: Text(tr('updateButtonsAtTopOfAppPage')),
           value: sp.updateButtonsAtTopOfAppPage,
@@ -4469,13 +4486,24 @@ class _LogsSheetState extends State<LogsSheet> {
 }
 
 /// Canonical JSON for [GeneratedForm] key (prefs key order can vary).
-String _stableCategoriesMapJson(Map<String, int> categories) {
+String _stableCategoriesMapJson(
+  Map<String, int> categories, [
+  Map<String, String> icons = const <String, String>{},
+]) {
   final List<MapEntry<String, int>> sorted =
       List<MapEntry<String, int>>.from(categories.entries)..sort(
         (MapEntry<String, int> left, MapEntry<String, int> right) =>
             left.key.compareTo(right.key),
       );
-  return jsonEncode(Map<String, int>.fromEntries(sorted));
+  final List<MapEntry<String, String>> sortedIcons =
+      List<MapEntry<String, String>>.from(icons.entries)..sort(
+        (MapEntry<String, String> left, MapEntry<String, String> right) =>
+            left.key.compareTo(right.key),
+      );
+  return jsonEncode(<String, dynamic>{
+    'c': Map<String, int>.fromEntries(sorted),
+    'i': Map<String, String>.fromEntries(sortedIcons),
+  });
 }
 
 Map<String, MapEntry<int, bool>> _mergeCategoryEditorMaps(
@@ -4536,13 +4564,18 @@ class CategoryEditorSelector extends StatefulWidget {
 
 class _CategoryEditorSelectorState extends State<CategoryEditorSelector> {
   Map<String, MapEntry<int, bool>> storedValues = {};
+  Map<String, String>? _pendingTagIcons;
 
   @override
   Widget build(BuildContext context) {
-    // Select only categories so this widget doesn't rebuild on unrelated
-    // settings changes (every SettingsProvider setter calls notifyListeners).
-    final Map<String, int> fromPrefs = context
-        .select<SettingsProvider, Map<String, int>>((s) => s.categories);
+    // Select only categories + icons so this widget doesn't rebuild on
+    // unrelated settings changes (every SettingsProvider setter notifies).
+    final String stableKey = context.select<SettingsProvider, String>(
+      (s) => _stableCategoriesMapJson(s.categories, s.categoryIcons),
+    );
+    final SettingsProvider settingsProvider = context.read<SettingsProvider>();
+    final Map<String, int> fromPrefs = settingsProvider.categories;
+    final Map<String, String> fromPrefsIcons = settingsProvider.categoryIcons;
     final appsProvider = context
         .read<AppsProvider>(); // not watch: saveApps would rebuild form
     final Map<String, MapEntry<int, bool>> merged = _mergeCategoryEditorMaps(
@@ -4559,9 +4592,7 @@ class _CategoryEditorSelectorState extends State<CategoryEditorSelector> {
     // a const instance that the framework reuses without rebuilding. Together
     // that froze these labels at whichever language the app launched in.
     return GeneratedForm(
-      key: ValueKey<String>(
-        'categories_${_stableCategoriesMapJson(fromPrefs)}',
-      ),
+      key: ValueKey<String>('categories_$stableKey'),
       items: [
         [
           GeneratedFormTagInput(
@@ -4579,6 +4610,10 @@ class _CategoryEditorSelectorState extends State<CategoryEditorSelector> {
             allowTagManagement: widget.allowCategoryManagement,
             showSelectedCheckmark: widget.showSelectedCheckmark,
             showChangeIntentIcons: widget.showChangeIntentIcons,
+            tagIcons: fromPrefsIcons,
+            onTagIconsChanged: (Map<String, String> icons) {
+              _pendingTagIcons = Map<String, String>.from(icons);
+            },
           ),
         ],
       ],
@@ -4594,9 +4629,12 @@ class _CategoryEditorSelectorState extends State<CategoryEditorSelector> {
               .where((k) => catMap[k]!.value)
               .toList();
           widget.onSelected?.call(selected);
+          final Map<String, String>? nextIcons = _pendingTagIcons;
+          _pendingTagIcons = null;
           context.read<SettingsProvider>().setCategories(
             colorsByName,
             appsProvider: appsProvider,
+            categoryIcons: nextIcons,
           );
         }
       }),

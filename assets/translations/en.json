@@ -662,6 +662,17 @@
     "showCategoriesBadge": "Categories",
     "showAuthorBadge": "Author",
     "showVersionBadge": "Version",
+    "showNotesBadge": "Notes",
+    "notesPreviewMaxLines": "Notes preview lines",
+    "notesPreviewLinesCount": {
+        "one": "{} line",
+        "other": "{} lines"
+    },
+    "categoryIcon": "Icon",
+    "pickCategoryIcon": "Choose category icon",
+    "searchIcons": "Search icons",
+    "noIcon": "No icon",
+    "clearIcon": "Clear icon",
     "plusMore": "+{}",
     "groupSeparately": "Group separately",
     "groupSeparatelyDescription": "Create a separate group for these types of apps, overriding 'Group by'",

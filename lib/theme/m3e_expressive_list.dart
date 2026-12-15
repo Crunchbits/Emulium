@@ -115,6 +115,7 @@ class M3eCollapsibleGroupHeader extends StatelessWidget {
   const M3eCollapsibleGroupHeader({
     super.key,
     required this.title,
+    this.titleLeading,
     required this.count,
     this.countText,
     required this.isExpanded,
@@ -125,6 +126,7 @@ class M3eCollapsibleGroupHeader extends StatelessWidget {
   });
 
   final String title;
+  final Widget? titleLeading;
   final int count;
   final String? countText;
   final bool isExpanded;
@@ -208,12 +210,29 @@ class M3eCollapsibleGroupHeader extends StatelessWidget {
                     ),
                   ),
                 ),
-                title: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
+                title: titleLeading == null
+                    ? Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      )
+                    : Row(
+                        children: [
+                          titleLeading!,
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                 trailing: trailingAction == null
                     ? countLabel
                     : Row(

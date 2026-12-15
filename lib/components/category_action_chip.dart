@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:obtainium/components/app_smooth_surface.dart';
+import 'package:obtainium/utils/category_icons.dart';
 
 enum CategoryActionChipState {
   selected,
@@ -42,6 +43,7 @@ class CategoryActionChip extends StatelessWidget {
     required this.label,
     required this.color,
     required this.state,
+    this.iconId,
     this.onPressed,
     this.outerPadding = const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
   });
@@ -49,6 +51,7 @@ class CategoryActionChip extends StatelessWidget {
   final String label;
   final Color color;
   final CategoryActionChipState state;
+  final String? iconId;
   final VoidCallback? onPressed;
   final EdgeInsetsGeometry outerPadding;
 
@@ -148,6 +151,9 @@ class CategoryActionChip extends StatelessWidget {
         avatar = Icon(Icons.close, size: 18, color: foregroundColor);
     }
 
+    final IconData? categoryIcon = categoryIconDataFor(iconId);
+    final bool hasLeadingVisual = avatar != null || categoryIcon != null;
+
     return Padding(
       padding: outerPadding,
       child: AppSmoothRoundedSurface(
@@ -158,7 +164,7 @@ class CategoryActionChip extends StatelessWidget {
         borderWidth: borderSide.width,
         borderRadius: 999,
         padding: EdgeInsetsDirectional.fromSTEB(
-          avatar == null ? 12 : 9,
+          hasLeadingVisual ? 9 : 12,
           6,
           12,
           6,
@@ -168,6 +174,14 @@ class CategoryActionChip extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (avatar != null) ...[avatar, const SizedBox(width: 6)],
+            if (categoryIcon != null) ...[
+              CategorySymbolIcon(
+                icon: categoryIcon,
+                size: 16,
+                color: foregroundColor,
+              ),
+              const SizedBox(width: 4),
+            ],
             Text(
               label,
               style: theme.textTheme.labelMedium?.copyWith(

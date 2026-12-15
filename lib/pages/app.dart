@@ -5561,6 +5561,8 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
                               color: Color(
                                 colorArgb ?? Colors.grey.shade500.toARGB32(),
                               ),
+                              iconId:
+                                  settingsProvider.categoryIcons[categoryName],
                               state: CategoryActionChipState.plain,
                               outerPadding: const EdgeInsetsDirectional.only(
                                 end: 8,

@@ -60,12 +60,17 @@ class BackupContent {
   /// The category colors the backup carries, from either place it can hold
   /// them ([categoryColorsFromBackup]).
   final Map<String, int>? categoryColors;
+
+  /// The category icons the backup carries, from either place it can hold
+  /// them ([categoryIconsFromBackup]).
+  final Map<String, String>? categoryIcons;
   final ExportSchema? schema;
 
   const BackupContent({
     required this.apps,
     this.settingsMap,
     this.categoryColors,
+    this.categoryIcons,
     this.schema,
   });
 }
@@ -183,6 +188,104 @@ Map<String, int> categoriesAfterImport({
       merged.putIfAbsent(name, newColor);
     }
   }
+  return merged;
+}
+
+/// The `categoryIcons` an export writes, or null for none.
+///
+/// Exported settings already hold every icon in the ObtainX-only
+/// `categoryIcons` setting, so icons are written here only when settings aren't
+/// exported, and only for the categories the exported apps use.
+Map<String, String>? categoryIconsForExport({
+  required bool settingsExported,
+  required Map<String, String> icons,
+  required Iterable<Map<String, dynamic>> appJsons,
+}) {
+  if (settingsExported) return null;
+  final Map<String, String> exported = <String, String>{};
+  for (final Map<String, dynamic> appJson in appJsons) {
+    final List<dynamic>? categories = appJson['categories'] as List?;
+    if (categories == null) continue;
+    for (final String name in categories.whereType<String>()) {
+      final String? iconId = icons[name]?.trim();
+      if (iconId != null && iconId.isNotEmpty) {
+        exported[name] = iconId;
+      }
+    }
+  }
+  return exported.isEmpty ? null : exported;
+}
+
+/// The category icons a backup carries, or null for none: its top-level
+/// `categoryIcons` ([backupIcons]) when present, else the `categoryIcons`
+/// setting in its [settingsMap].
+Map<String, String>? categoryIconsFromBackup({
+  Map<String, String>? backupIcons,
+  Map<String, dynamic>? settingsMap,
+}) {
+  final Map<String, String> icons = <String, String>{};
+  if (backupIcons != null && backupIcons.isNotEmpty) {
+    backupIcons.forEach((String name, String iconId) {
+      final String trimmed = iconId.trim();
+      if (name.isNotEmpty && trimmed.isNotEmpty) {
+        icons[name] = trimmed;
+      }
+    });
+  } else {
+    dynamic stored = settingsMap?['categoryIcons'];
+    if (stored is String) {
+      try {
+        stored = jsonDecode(stored);
+      } on FormatException {
+        stored = null;
+      }
+    }
+    if (stored is Map) {
+      stored.forEach((dynamic name, dynamic iconId) {
+        if (name is String &&
+            iconId is String &&
+            name.isNotEmpty &&
+            iconId.trim().isNotEmpty) {
+          icons[name] = iconId.trim();
+        }
+      });
+    }
+  }
+  return icons.isEmpty ? null : icons;
+}
+
+/// The category icons map an import leaves: [current] (empty after a restore)
+/// with the backup's [backupIcons] merged in, pruned to [finalCategories].
+///
+/// With [settingsImported], every backup icon wins over the current one.
+/// Without, only icons for categories carried by [importedApps] are added,
+/// keeping any current local icons intact.
+Map<String, String> categoryIconsAfterImport({
+  required Map<String, String> current,
+  required Map<String, String>? backupIcons,
+  required bool settingsImported,
+  required Iterable<App> importedApps,
+  required Set<String> finalCategories,
+}) {
+  final Map<String, String> merged = Map<String, String>.from(current);
+  if (backupIcons != null) {
+    final Set<String> importedCategories = importedApps
+        .expand((App app) => app.categories)
+        .toSet();
+    backupIcons.forEach((String name, String iconId) {
+      final String trimmed = iconId.trim();
+      if (trimmed.isEmpty) return;
+      if (settingsImported) {
+        merged[name] = trimmed;
+      } else if (importedCategories.contains(name)) {
+        merged.putIfAbsent(name, () => trimmed);
+      }
+    });
+  }
+  merged.removeWhere(
+    (String name, String iconId) =>
+        !finalCategories.contains(name) || iconId.trim().isEmpty,
+  );
   return merged;
 }
 
@@ -459,6 +562,11 @@ extension AppsProviderImportExport on AppsProvider {
         colors: settingsProvider.categories,
         appJsons: appList,
       ),
+      categoryIcons: categoryIconsForExport(
+        settingsExported: shouldExportSettings > 0,
+        icons: settingsProvider.categoryIcons,
+        appJsons: appList,
+      ),
     );
     return schema.toJson();
   }
@@ -614,6 +722,10 @@ extension AppsProviderImportExport on AppsProvider {
         hexColors: schema?.categoryColors,
         settingsMap: settingsMap,
       ),
+      categoryIcons: categoryIconsFromBackup(
+        backupIcons: schema?.categoryIcons,
+        settingsMap: settingsMap,
+      ),
       schema: schema,
     );
   }
@@ -681,21 +793,25 @@ extension AppsProviderImportExport on AppsProvider {
     if (importSettings && settingsMap != null) {
       hasSettings = true;
       // 'appFolders' is skipped: already merged/persisted by
-      // _reconcileImportedFolders. 'categories' is skipped: it is merged with
-      // the current categories below. Upstream settings ObtainX dropped aren't
-      // written at all. Reload settings so the merged folder list (and
-      // everything else) is reflected in memory immediately.
+      // _reconcileImportedFolders. 'categories' and 'categoryIcons' are
+      // skipped: they are merged with the current categories below. Upstream
+      // settings ObtainX dropped aren't written at all. Reload settings so the
+      // merged folder list (and everything else) is reflected in memory
+      // immediately.
       _applyImportedSettings(
         settingsMap,
         skipKeys: const {
           'appFolders',
           'categories',
+          'categoryIcons',
           ...droppedUpstreamSettingKeys,
         },
       );
       await settingsProvider.initializeSettings();
     }
     final Map<String, int> currentCategories = settingsProvider.categories;
+    final Map<String, String> currentCategoryIcons =
+        settingsProvider.categoryIcons;
     final Map<String, int> importedCategories = categoriesAfterImport(
       current: currentCategories,
       backupColors: backupContent.categoryColors,
@@ -704,8 +820,21 @@ extension AppsProviderImportExport on AppsProvider {
       library: apps.values.map((AppInMemory listing) => listing.app),
       newColor: () => generateRandomLightColor().toARGB32(),
     );
+    final Map<String, String> importedCategoryIcons = categoryIconsAfterImport(
+      current: currentCategoryIcons,
+      backupIcons: backupContent.categoryIcons,
+      settingsImported: hasSettings,
+      importedApps: importedApps,
+      finalCategories: importedCategories.keys.toSet(),
+    );
     if (!mapEquals(importedCategories, currentCategories)) {
-      settingsProvider.setCategories(importedCategories, appsProvider: this);
+      settingsProvider.setCategories(
+        importedCategories,
+        appsProvider: this,
+        categoryIcons: importedCategoryIcons,
+      );
+    } else if (!mapEquals(importedCategoryIcons, currentCategoryIcons)) {
+      settingsProvider.setCategoryIcons(importedCategoryIcons);
     }
     return MapEntry<List<App>, bool>(importedApps, hasSettings);
   }
@@ -895,6 +1024,9 @@ const Set<String> obtainXOnlySettingKeys = {
   'showCategoriesBadge',
   'showAuthorBadge',
   'showVersionBadge',
+  'showNotesBadge',
+  'notesPreviewMaxLines',
+  'categoryIcons',
   'saveDownloadedApkCopies',
   'apkSaveDir',
   'iconsDir',
@@ -1110,6 +1242,7 @@ class ExportSchema {
   final Map<String, dynamic>? settings;
   final Map<String, dynamic>? settingsObtainX;
   final Map<String, String>? categoryColors;
+  final Map<String, String>? categoryIcons;
 
   ExportSchema({
     required this.schemaVersion,
@@ -1119,6 +1252,7 @@ class ExportSchema {
     this.settings,
     this.settingsObtainX,
     this.categoryColors,
+    this.categoryIcons,
   });
 
   factory ExportSchema.fromJson(Map<String, dynamic> json) {
@@ -1148,6 +1282,9 @@ class ExportSchema {
       categoryColors: (json['categoryColors'] as Map?)?.map(
         (k, v) => MapEntry(k.toString(), v.toString()),
       ),
+      categoryIcons: (json['categoryIcons'] as Map?)?.map(
+        (k, v) => MapEntry(k.toString(), v.toString()),
+      ),
     );
   }
 
@@ -1164,6 +1301,9 @@ class ExportSchema {
     }
     if (categoryColors != null && categoryColors!.isNotEmpty) {
       json['categoryColors'] = categoryColors;
+    }
+    if (categoryIcons != null && categoryIcons!.isNotEmpty) {
+      json['categoryIcons'] = categoryIcons;
     }
     return json;
   }

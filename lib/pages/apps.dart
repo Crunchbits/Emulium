@@ -34,6 +34,7 @@ import 'package:obtainium/components/app_dropdown_field.dart';
 import 'package:obtainium/components/bulk_category_editor.dart';
 import 'package:obtainium/components/bulk_update_sheet.dart';
 import 'package:obtainium/components/category_action_chip.dart';
+import 'package:obtainium/utils/category_icons.dart';
 import 'package:obtainium/layout_breakpoints.dart';
 import 'package:obtainium/components/custom_app_bar.dart';
 import 'package:obtainium/components/empty_state_illustration.dart';
@@ -210,6 +211,7 @@ String appConfigLink(App app) {
 
 class _AppsGroupHeaderDelegate extends SliverPersistentHeaderDelegate {
   final String title;
+  final String? titleIconId;
   final int count;
   final bool isExpanded;
   final VoidCallback onTap;
@@ -219,6 +221,7 @@ class _AppsGroupHeaderDelegate extends SliverPersistentHeaderDelegate {
 
   _AppsGroupHeaderDelegate({
     required this.title,
+    this.titleIconId,
     required this.count,
     required this.isExpanded,
     required this.onTap,
@@ -243,6 +246,7 @@ class _AppsGroupHeaderDelegate extends SliverPersistentHeaderDelegate {
     double shrinkOffset,
     bool overlapsContent,
   ) {
+    final IconData? leadingIcon = categoryIconDataFor(titleIconId);
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         12,
@@ -252,6 +256,13 @@ class _AppsGroupHeaderDelegate extends SliverPersistentHeaderDelegate {
       ),
       child: M3eCollapsibleGroupHeader(
         title: title,
+        titleLeading: leadingIcon == null
+            ? null
+            : CategorySymbolIcon(
+                icon: leadingIcon,
+                size: 18,
+                color: colorScheme.onSurface,
+              ),
         count: count,
         isExpanded: isExpanded,
         onTap: onTap,
@@ -264,6 +275,7 @@ class _AppsGroupHeaderDelegate extends SliverPersistentHeaderDelegate {
   @override
   bool shouldRebuild(covariant _AppsGroupHeaderDelegate oldDelegate) {
     return oldDelegate.title != title ||
+        oldDelegate.titleIconId != titleIconId ||
         oldDelegate.count != count ||
         oldDelegate.isExpanded != isExpanded ||
         oldDelegate.cardRadius != cardRadius ||
@@ -699,11 +711,17 @@ int _appsPageSettingsRebuildToken(SettingsProvider s, String? viewSettingsId) {
     s.groupUpdatesSeparately,
     // categories is a Map<String?, int>; hash by length + sorted entries.
     Object.hashAll(s.categories.entries.map((e) => '${e.key}=${e.value}')),
+    Object.hashAll(
+      (s.categoryIcons.entries.toList()..sort((a, b) => a.key.compareTo(b.key)))
+          .map((e) => '${e.key}=${e.value}'),
+    ),
     s.showAppTypeBadge,
     s.showTrackedStoreBadge,
     s.showCategoriesBadge,
     s.showAuthorBadge,
     s.showVersionBadge,
+    s.showNotesBadge,
+    s.notesPreviewMaxLines,
     s.highlightTouchTargets,
     s.progressiveBlurEnabled,
     s.reduceVisualEffects,
@@ -737,6 +755,7 @@ int _appsPageSettingsRebuildToken(SettingsProvider s, String? viewSettingsId) {
             s.folderShowCategoriesBadge(viewSettingsId),
             s.folderShowAuthorBadge(viewSettingsId),
             s.folderShowVersionBadge(viewSettingsId),
+            s.folderShowNotesBadge(viewSettingsId),
           ),
   ]);
 }
@@ -867,6 +886,12 @@ class _AppIconWidget extends StatelessWidget {
 /// so download-progress ticks only rebuild the one row that is downloading,
 /// not the entire page.  All other per-row data is received from the parent
 /// (already gated behind the page-level list-build token).
+String appNotesPreviewText(App app) {
+  final dynamic rawNotes = app.additionalSettings['about'];
+  if (rawNotes is! String) return '';
+  return rawNotes.replaceAll('\r\n', '\n').replaceAll('\r', '\n').trim();
+}
+
 class _AppListItem extends StatelessWidget {
   const _AppListItem({
     required this.appId,
@@ -877,11 +902,14 @@ class _AppListItem extends StatelessWidget {
     required this.onLongPress,
     required this.highlightTouchTargets,
     required this.categoryColors,
+    required this.categoryIcons,
     required this.showAppTypeBadge,
     required this.showTrackedStoreBadge,
     required this.showCategoriesBadge,
     required this.showAuthorBadge,
     required this.showVersionBadge,
+    required this.showNotesBadge,
+    required this.notesPreviewMaxLines,
     required this.showCheckmark,
     this.sourceHost,
     this.itemBorderRadius,
@@ -896,11 +924,14 @@ class _AppListItem extends StatelessWidget {
   final VoidCallback onLongPress;
   final bool highlightTouchTargets;
   final Map<String?, int> categoryColors;
+  final Map<String, String> categoryIcons;
   final bool showAppTypeBadge;
   final bool showTrackedStoreBadge;
   final bool showCategoriesBadge;
   final bool showAuthorBadge;
   final bool showVersionBadge;
+  final bool showNotesBadge;
+  final int notesPreviewMaxLines;
   final String? sourceHost;
   final BorderRadius? itemBorderRadius;
   final bool showCheckmark;
@@ -1493,6 +1524,34 @@ class _AppListItem extends StatelessWidget {
                   onTap: onTap,
                 ),
               ),
+              if (showNotesBadge &&
+                  appNotesPreviewText(app.app).isNotEmpty)
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onTap,
+                  onLongPress: onLongPress,
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        left: isLargeScreen ? 12 : 16,
+                        right: isLargeScreen ? 12 : 16,
+                        bottom:
+                            showCategoriesBadge && app.app.categories.isNotEmpty
+                            ? 6
+                            : 8,
+                      ),
+                      child: Text(
+                        appNotesPreviewText(app.app),
+                        maxLines: notesPreviewMaxLines,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               if (showCategoriesBadge && app.app.categories.isNotEmpty)
                 GestureDetector(
                   // Opaque so the whole row (padding and gaps between chips)
@@ -1516,6 +1575,7 @@ class _AppListItem extends StatelessWidget {
                       child: _CategoryChipsRow(
                         categories: app.app.categories,
                         categoryColors: categoryColors,
+                        categoryIcons: categoryIcons,
                       ),
                     ),
                   ),
@@ -2667,6 +2727,13 @@ void showAppsViewOptionsSheet(BuildContext context, {String? folderId}) {
               ? settingsProvider.setFolderShowVersionBadge(folderId, v)
               : (settingsProvider.showVersionBadge = v);
 
+          final effectiveShowNotesBadge = folderId != null
+              ? settingsProvider.folderShowNotesBadge(folderId)
+              : settingsProvider.showNotesBadge;
+          void setEffectiveShowNotesBadge(bool v) => folderId != null
+              ? settingsProvider.setFolderShowNotesBadge(folderId, v)
+              : (settingsProvider.showNotesBadge = v);
+
           final colorScheme = Theme.of(ctx).colorScheme;
           final textTheme = Theme.of(ctx).textTheme;
 
@@ -2748,6 +2815,16 @@ void showAppsViewOptionsSheet(BuildContext context, {String? folderId}) {
                         selected: effectiveShowVersionBadge,
                         onSelected: (value) {
                           setEffectiveShowVersionBadge(value);
+                          setSheetState(() {});
+                        },
+                      ),
+                      FilterChip(
+                        avatar: const Icon(Icons.notes_rounded, size: 16),
+                        showCheckmark: false,
+                        label: Text(tr('showNotesBadge')),
+                        selected: effectiveShowNotesBadge,
+                        onSelected: (value) {
+                          setEffectiveShowNotesBadge(value);
                           setSheetState(() {});
                         },
                       ),
@@ -3700,6 +3777,11 @@ class AppsPageState extends State<AppsPage> {
     return id != null ? sp.folderShowVersionBadge(id) : sp.showVersionBadge;
   }
 
+  bool _effectiveShowNotesBadge(SettingsProvider sp) {
+    final id = _viewSettingsId;
+    return id != null ? sp.folderShowNotesBadge(id) : sp.showNotesBadge;
+  }
+
   void _saveCollapsedGroups(List<String> keys, {required bool add}) {
     final sp = context.read<SettingsProvider>();
     final current = sp.prefs?.getStringList('collapsedGroups')?.toSet() ?? {};
@@ -3854,9 +3936,23 @@ class AppsPageState extends State<AppsPage> {
   }
 
   /// Builds a single dismissible [InputChip] for the filter chips row.
-  Widget _filterChip(String label, VoidCallback onDelete) {
+  Widget _filterChip(
+    String label,
+    VoidCallback onDelete, {
+    String? leadingIconId,
+  }) {
+    final IconData? iconData = categoryIconDataFor(leadingIconId);
     return InputChip(
-      label: Text(label, style: const TextStyle(fontSize: 12)),
+      label: iconData == null
+          ? Text(label, style: const TextStyle(fontSize: 12))
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CategorySymbolIcon(icon: iconData, size: 15),
+                const SizedBox(width: 4),
+                Text(label, style: const TextStyle(fontSize: 12)),
+              ],
+            ),
       onDeleted: onDelete,
       deleteIcon: const Icon(Icons.close, size: 16),
       // The default delete-icon box reserves a large tap target that reads as
@@ -3880,6 +3976,9 @@ class AppsPageState extends State<AppsPage> {
   /// (which causes [CustomAppBar] to omit the bottom bar entirely).
   PreferredSizeWidget? _buildFilterChipsRow(VoidCallback onOpenFilterSheet) {
     final chips = <Widget>[];
+    final Map<String, String> categoryIcons = context
+        .read<SettingsProvider>()
+        .categoryIcons;
 
     // ── Text filters ────────────────────────────────────────────────────────
     // Author and app ID have no other on-page indicator (author is set from
@@ -3966,6 +4065,7 @@ class AppsPageState extends State<AppsPage> {
               filter.includedCategoryFilter,
             )..remove(cat),
           ),
+          leadingIconId: categoryIcons[cat],
         ),
       );
     }
@@ -3991,6 +4091,7 @@ class AppsPageState extends State<AppsPage> {
               filter.excludedCategoryFilter,
             )..remove(cat),
           ),
+          leadingIconId: categoryIcons[cat],
         ),
       );
     }
@@ -5398,12 +5499,15 @@ class AppsPageState extends State<AppsPage> {
           showCategoriesBadge: _effectiveShowCategoriesBadge(settingsProvider),
           showAuthorBadge: _effectiveShowAuthorBadge(settingsProvider),
           showVersionBadge: _effectiveShowVersionBadge(settingsProvider),
+          showNotesBadge: _effectiveShowNotesBadge(settingsProvider),
+          notesPreviewMaxLines: settingsProvider.notesPreviewMaxLines,
           onTap: selectedAppIds.isNotEmpty || _tvSelectionMode
               ? () => toggleAppSelected(app)
               : navigateToAppPage,
           onLongPress: () => toggleAppSelected(app),
           highlightTouchTargets: settingsProvider.highlightTouchTargets,
           categoryColors: settingsProvider.categories,
+          categoryIcons: settingsProvider.categoryIcons,
           itemBorderRadius: itemRadius,
         ),
       );
@@ -5513,6 +5617,7 @@ class AppsPageState extends State<AppsPage> {
     Widget buildCollapsibleTile({
       required String groupKey,
       required String title,
+      String? titleIconId,
       required List<int> matchingIndices,
     }) {
       final bool isExpanded = !_collapsedGroups.contains(groupKey);
@@ -5529,6 +5634,7 @@ class AppsPageState extends State<AppsPage> {
             pinned: true,
             delegate: _AppsGroupHeaderDelegate(
               title: title,
+              titleIconId: titleIconId,
               count: matchingIndices.length,
               isExpanded: isExpanded,
               cardRadius: appsListGroupCardRadius,
@@ -5603,17 +5709,20 @@ class AppsPageState extends State<AppsPage> {
       final folderPrefix = widget.folderId != null
           ? 'folder_${widget.folderId}_'
           : '';
-      final catKey =
-          '${folderPrefix}cat:${listedCategories[index] ?? '__null__'}';
-      final String categoryMapKey = listedCategories[index] ?? '__null__';
+      final String? rawCategory = listedCategories[index];
+      final catKey = '${folderPrefix}cat:${rawCategory ?? '__null__'}';
+      final String categoryMapKey = rawCategory ?? '__null__';
       final matchingIndices =
           _categoryGroupListedIndices[categoryMapKey] ?? const <int>[];
       String capFirstChar(String str) =>
           str[0].toUpperCase() + str.substring(1);
-      final title = capFirstChar(listedCategories[index] ?? tr('noCategory'));
+      final title = capFirstChar(rawCategory ?? tr('noCategory'));
       return buildCollapsibleTile(
         groupKey: catKey,
         title: title,
+        titleIconId: rawCategory != null
+            ? settingsProvider.categoryIcons[rawCategory]
+            : null,
         matchingIndices: matchingIndices,
       );
     }
@@ -5829,6 +5938,7 @@ class AppsPageState extends State<AppsPage> {
             builder: (BuildContext sheetContext) {
               return BulkCategoryEditorSheet(
                 availableCategoryColors: settingsProvider.categories,
+                availableCategoryIcons: settingsProvider.categoryIcons,
                 selectedAppCategories: appsToCategorize
                     .map((app) => app.categories.toList())
                     .toList(),
@@ -5836,10 +5946,15 @@ class AppsPageState extends State<AppsPage> {
                   final nextCategoryColors = Map<String, int>.from(
                     settingsProvider.categories,
                   )..addAll(actions.newCategoryColors);
-                  if (actions.newCategoryColors.isNotEmpty) {
+                  final nextCategoryIcons = Map<String, String>.from(
+                    settingsProvider.categoryIcons,
+                  )..addAll(actions.newCategoryIcons);
+                  if (actions.newCategoryColors.isNotEmpty ||
+                      actions.newCategoryIcons.isNotEmpty) {
                     settingsProvider.setCategories(
                       nextCategoryColors,
                       appsProvider: appsProvider,
+                      categoryIcons: nextCategoryIcons,
                     );
                   }
                   // Save against the latest rows, not the snapshot taken when
@@ -6527,6 +6642,7 @@ class AppsPageState extends State<AppsPage> {
                     padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
                     child: _TriStateCategoryFilterSelector(
                       categoryColors: settingsProvider.categories,
+                      categoryIcons: settingsProvider.categoryIcons,
                       includedCategories: filter.includedCategoryFilter,
                       excludedCategories: filter.excludedCategoryFilter,
                       matchMode: filter.categoryMatchMode,
@@ -8677,6 +8793,8 @@ class AppsPageState extends State<AppsPage> {
                                       existing: folder,
                                       categoryColors:
                                           settingsProvider.categories,
+                                      categoryIcons:
+                                          settingsProvider.categoryIcons,
                                       sourceItems: sourceItems,
                                       countCriteriaMatches:
                                           countCriteriaMatches,
@@ -8785,6 +8903,7 @@ class AppsPageState extends State<AppsPage> {
                             key: const ValueKey('new-folder'),
                             initialCriteria: newFolderInitialCriteria,
                             categoryColors: settingsProvider.categories,
+                            categoryIcons: settingsProvider.categoryIcons,
                             sourceItems: sourceItems,
                             countCriteriaMatches: countCriteriaMatches,
                             folderRuleMatchLabel: _folderRuleMatchLabel,
@@ -8945,6 +9064,7 @@ class _InlineFolderEditor extends StatefulWidget {
   const _InlineFolderEditor({
     super.key,
     required this.categoryColors,
+    this.categoryIcons = const <String, String>{},
     required this.sourceItems,
     required this.countCriteriaMatches,
     required this.folderRuleMatchLabel,
@@ -8957,6 +9077,7 @@ class _InlineFolderEditor extends StatefulWidget {
   final AppFolder? existing;
   final FolderCriteria? initialCriteria;
   final Map<String, int> categoryColors;
+  final Map<String, String> categoryIcons;
   final List<MapEntry<String, String>> sourceItems;
   final int Function(FolderCriteria criteria) countCriteriaMatches;
   final String Function(FolderRuleMatchType match) folderRuleMatchLabel;
@@ -9279,6 +9400,7 @@ class _InlineFolderEditorState extends State<_InlineFolderEditor> {
         const SizedBox(height: 16),
         _TriStateCategoryFilterSelector(
           categoryColors: widget.categoryColors,
+          categoryIcons: widget.categoryIcons,
           includedCategories: _includedCategories,
           excludedCategories: _excludedCategories,
           matchMode: switch (_categoryMatchMode) {
@@ -9325,6 +9447,7 @@ class _InlineFolderEditorState extends State<_InlineFolderEditor> {
 class _TriStateCategoryFilterSelector extends StatelessWidget {
   const _TriStateCategoryFilterSelector({
     required this.categoryColors,
+    this.categoryIcons = const <String, String>{},
     required this.includedCategories,
     required this.excludedCategories,
     required this.matchMode,
@@ -9333,6 +9456,7 @@ class _TriStateCategoryFilterSelector extends StatelessWidget {
   });
 
   final Map<String, int> categoryColors;
+  final Map<String, String> categoryIcons;
   final Set<String> includedCategories;
   final Set<String> excludedCategories;
   final CategoryFilterMatchMode matchMode;
@@ -9449,6 +9573,7 @@ class _TriStateCategoryFilterSelector extends StatelessWidget {
               color: Color(
                 categoryColors[category] ?? Colors.grey.shade500.toARGB32(),
               ),
+              iconId: categoryIcons[category],
               intent: intent,
               onCycle: () => cycleCategory(category),
               onClear: intent == CategoryFilterIntent.neutral
@@ -9466,6 +9591,7 @@ class _TriStateCategoryFilterChip extends StatelessWidget {
   const _TriStateCategoryFilterChip({
     required this.category,
     required this.color,
+    this.iconId,
     required this.intent,
     required this.onCycle,
     this.onClear,
@@ -9473,6 +9599,7 @@ class _TriStateCategoryFilterChip extends StatelessWidget {
 
   final String category;
   final Color color;
+  final String? iconId;
   final CategoryFilterIntent intent;
   final VoidCallback onCycle;
   final VoidCallback? onClear;
@@ -9499,6 +9626,7 @@ class _TriStateCategoryFilterChip extends StatelessWidget {
           child: CategoryActionChip(
             label: category,
             color: color,
+            iconId: iconId,
             state: chipState,
             onPressed: onCycle,
           ),
@@ -9730,10 +9858,12 @@ class _CategoryChipsRow extends StatelessWidget {
   const _CategoryChipsRow({
     required this.categories,
     required this.categoryColors,
+    this.categoryIcons = const <String, String>{},
   });
 
   final List<String> categories;
   final Map<String?, int> categoryColors;
+  final Map<String, String> categoryIcons;
 
   @override
   Widget build(BuildContext context) {
@@ -9770,12 +9900,16 @@ class _CategoryChipsRow extends StatelessWidget {
         }
 
         const double chipPaddingFootprint = 46.0;
+        const double chipIconFootprint = 20.0;
 
         double totalWidthOfAll = 0.0;
         final List<double> chipWidths = [];
         for (final category in categories) {
           final double textW = calculateTextWidth(category);
-          final double chipW = textW + chipPaddingFootprint;
+          final bool hasIcon =
+              categoryIconDataFor(categoryIcons[category]) != null;
+          final double chipW =
+              textW + chipPaddingFootprint + (hasIcon ? chipIconFootprint : 0);
           chipWidths.add(chipW);
           totalWidthOfAll += chipW;
         }
@@ -9789,6 +9923,7 @@ class _CategoryChipsRow extends StatelessWidget {
               return CategoryActionChip(
                 label: category,
                 color: color,
+                iconId: categoryIcons[category],
                 state: CategoryActionChipState.plain,
               );
             }).toList(),
@@ -9824,6 +9959,7 @@ class _CategoryChipsRow extends StatelessWidget {
             CategoryActionChip(
               label: category,
               color: color,
+              iconId: categoryIcons[category],
               state: CategoryActionChipState.plain,
             ),
           );

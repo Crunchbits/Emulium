@@ -122,6 +122,8 @@ dependencies:
   # bulk-add per-store scan, import/export). Verified publisher
   # bruckcode.de, MIT, also via m3e_design.
   progress_indicator_m3e: ^0.1.1
+  # Built-in Google Material Symbols (rounded fill) icons for categories.
+  material_symbols_icons: ^4.2960.0
 
 dev_dependencies:
   flutter_test:

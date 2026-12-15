@@ -283,6 +283,9 @@ class SettingsProvider with ChangeNotifier {
   // Mirrors last [setCategories] write; [getString] can lag [setString] briefly.
   Map<String, int>? _categoriesMemory;
 
+  // Mirrors last [setCategoryIcons] / [setCategories] write.
+  Map<String, String>? _categoryIconsMemory;
+
   // Mirrors last [appFolders] write; avoids re-parsing JSON on every access.
   List<AppFolder>? _appFoldersMemory;
 
@@ -310,6 +313,7 @@ class SettingsProvider with ChangeNotifier {
       // too, and the decoded caches are dropped: kept, they would go on
       // answering with the settings from before the import.
       _categoriesMemory = null;
+      _categoryIconsMemory = null;
       _appFoldersMemory = null;
       _folderViewCache.clear();
       _globalApkFilterRegExMirror = globalApkFilterRegEx;
@@ -321,6 +325,7 @@ class SettingsProvider with ChangeNotifier {
       return;
     }
     _categoriesMemory = null;
+    _categoryIconsMemory = null;
     _appFoldersMemory = null;
     _folderViewCache.clear();
     _removeUnusedUpstreamSettings();
@@ -1083,6 +1088,36 @@ class SettingsProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  bool get showNotesBadge {
+    return prefs?.getBool('showNotesBadge') ?? false;
+  }
+
+  set showNotesBadge(bool value) {
+    prefs?.setBool('showNotesBadge', value);
+    notifyListeners();
+  }
+
+  static const List<int> notesPreviewMaxLinesOptions = [1, 2, 3];
+  static const int notesPreviewMaxLinesDefault = 2;
+
+  int get notesPreviewMaxLines {
+    final int stored =
+        prefs?.getInt('notesPreviewMaxLines') ?? notesPreviewMaxLinesDefault;
+    return stored.clamp(
+      notesPreviewMaxLinesOptions.first,
+      notesPreviewMaxLinesOptions.last,
+    );
+  }
+
+  set notesPreviewMaxLines(int value) {
+    final int clamped = value.clamp(
+      notesPreviewMaxLinesOptions.first,
+      notesPreviewMaxLinesOptions.last,
+    );
+    prefs?.setInt('notesPreviewMaxLines', clamped);
+    notifyListeners();
+  }
+
   /// The background check intervals the settings slider offers, in minutes.
   /// 0 (never, manual only) sits below the first.
   static const List<int> updateIntervalStops = [
@@ -1380,12 +1415,56 @@ class SettingsProvider with ChangeNotifier {
     return Map<String, int>.from(_categoriesMemory!);
   }
 
+  Map<String, String> get categoryIcons {
+    if (_categoryIconsMemory != null) {
+      return Map<String, String>.from(_categoryIconsMemory!);
+    }
+    final Map<String, String> parsed = <String, String>{};
+    try {
+      final dynamic decoded = jsonDecode(
+        prefs?.getString('categoryIcons') ?? '{}',
+      );
+      if (decoded is Map) {
+        decoded.forEach((dynamic key, dynamic value) {
+          if (key is String &&
+              value is String &&
+              key.isNotEmpty &&
+              value.trim().isNotEmpty) {
+            parsed[key] = value.trim();
+          }
+        });
+      }
+    } catch (_) {}
+    _categoryIconsMemory = Map<String, String>.from(parsed);
+    return Map<String, String>.from(_categoryIconsMemory!);
+  }
+
+  String? categoryIconFor(String category) => categoryIcons[category];
+
+  void setCategoryIcons(Map<String, String> icons) {
+    final Map<String, String> cleaned = <String, String>{};
+    icons.forEach((String key, String value) {
+      final String trimmed = value.trim();
+      if (key.isNotEmpty && trimmed.isNotEmpty) {
+        cleaned[key] = trimmed;
+      }
+    });
+    _categoryIconsMemory = Map<String, String>.from(cleaned);
+    if (cleaned.isEmpty) {
+      prefs?.remove('categoryIcons');
+    } else {
+      prefs?.setString('categoryIcons', jsonEncode(cleaned));
+    }
+    notifyListeners();
+  }
+
   /// [appsProvider] is required, not optional: every write to the category map
   /// is also the only chance to strip deleted categories from the apps that
   /// carry them, and a call that skipped it used to leave orphaned tags behind.
   void setCategories(
     Map<String, int> cats, {
     required AppsProvider appsProvider,
+    Map<String, String>? categoryIcons,
   }) {
     final List<MapEntry<String, int>> sortedEntries = cats.entries.toList()
       ..sort((a, b) {
@@ -1416,8 +1495,28 @@ class SettingsProvider with ChangeNotifier {
       (a) => a.app.categories.any((c) => !sortedCats.containsKey(c)),
     );
 
+    final Map<String, String> nextIcons = Map<String, String>.from(
+      categoryIcons ?? this.categoryIcons,
+    );
+    if (categoryIcons == null && isRename) {
+      final String? movedIcon = nextIcons.remove(removed.first);
+      if (movedIcon != null && movedIcon.isNotEmpty) {
+        nextIcons[added.first] = movedIcon;
+      }
+    }
+    nextIcons.removeWhere(
+      (String key, String value) =>
+          !sortedCats.containsKey(key) || value.trim().isEmpty,
+    );
+
     _categoriesMemory = Map<String, int>.from(sortedCats);
     prefs?.setString('categories', jsonEncode(sortedCats));
+    _categoryIconsMemory = Map<String, String>.from(nextIcons);
+    if (nextIcons.isEmpty) {
+      prefs?.remove('categoryIcons');
+    } else {
+      prefs?.setString('categoryIcons', jsonEncode(nextIcons));
+    }
     notifyListeners();
 
     // The new map is committed before the sweep so the save it performs
@@ -1591,6 +1690,12 @@ class SettingsProvider with ChangeNotifier {
 
   void setFolderShowVersionBadge(String id, bool v) =>
       _setFolderViewField(id, 'showVersionBadge', v);
+
+  bool folderShowNotesBadge(String id) =>
+      (_getFolderViewRaw(id)?['showNotesBadge'] as bool?) ?? showNotesBadge;
+
+  void setFolderShowNotesBadge(String id, bool v) =>
+      _setFolderViewField(id, 'showNotesBadge', v);
 
   Locale? get forcedLocale {
     final Locale? storedLocale = parseStoredLocaleTag(

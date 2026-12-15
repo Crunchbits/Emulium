@@ -29,11 +29,13 @@ class BulkCategoryIntentActions {
     required this.addCategories,
     required this.removeCategories,
     required this.newCategoryColors,
+    this.newCategoryIcons = const <String, String>{},
   });
 
   final Set<String> addCategories;
   final Set<String> removeCategories;
   final Map<String, int> newCategoryColors;
+  final Map<String, String> newCategoryIcons;
 
   bool get hasPending =>
       addCategories.isNotEmpty || removeCategories.isNotEmpty;
@@ -121,6 +123,7 @@ BulkCategoryIntentActions resolveBulkCategoryIntentActions({
   required Iterable<String> extraAddedCategories,
   required Map<String, BulkCategoryIntent> categoryIntents,
   required Map<String, int> newCategoryColorsByKey,
+  Map<String, String> newCategoryIconsByKey = const <String, String>{},
 }) {
   final labelsByKey = <String, String>{};
 
@@ -155,11 +158,16 @@ BulkCategoryIntentActions resolveBulkCategoryIntentActions({
       .whereType<String>()
       .toSet();
   final newCategoryColors = <String, int>{};
+  final newCategoryIcons = <String, String>{};
   for (final key in addKeys) {
     final category = labelsByKey[key];
     final color = newCategoryColorsByKey[key];
     if (category != null && color != null) {
       newCategoryColors[category] = color;
+    }
+    final iconId = newCategoryIconsByKey[key];
+    if (category != null && iconId != null && iconId.isNotEmpty) {
+      newCategoryIcons[category] = iconId;
     }
   }
 
@@ -167,6 +175,7 @@ BulkCategoryIntentActions resolveBulkCategoryIntentActions({
     addCategories: addCategories,
     removeCategories: removeCategories,
     newCategoryColors: newCategoryColors,
+    newCategoryIcons: newCategoryIcons,
   );
 }
 
@@ -207,11 +216,13 @@ class BulkCategoryEditorSheet extends StatefulWidget {
   const BulkCategoryEditorSheet({
     super.key,
     required this.availableCategoryColors,
+    this.availableCategoryIcons = const <String, String>{},
     required this.selectedAppCategories,
     required this.onApply,
   });
 
   final Map<String, int> availableCategoryColors;
+  final Map<String, String> availableCategoryIcons;
   final List<List<String>> selectedAppCategories;
   final ValueChanged<BulkCategoryIntentActions> onApply;
 
@@ -225,8 +236,10 @@ class _BulkCategoryEditorSheetState extends State<BulkCategoryEditorSheet> {
   final Map<String, BulkCategoryIntent> _categoryIntents =
       <String, BulkCategoryIntent>{};
   final Map<String, int> _newCategoryColorsByKey = <String, int>{};
+  final Map<String, String> _newCategoryIconsByKey = <String, String>{};
   late final TextEditingController _newCategoryNameController;
   late Color _newCategoryColor;
+  String? _newCategoryIconId;
   bool _createExpanded = false;
 
   @override
@@ -276,6 +289,7 @@ class _BulkCategoryEditorSheetState extends State<BulkCategoryEditorSheet> {
         extraAddedCategories: _extraAddedCategories,
         categoryIntents: _categoryIntents,
         newCategoryColorsByKey: _newCategoryColorsByKey,
+        newCategoryIconsByKey: _newCategoryIconsByKey,
       );
 
   int _categoryColor(String category) {
@@ -286,6 +300,16 @@ class _BulkCategoryEditorSheetState extends State<BulkCategoryEditorSheet> {
       if (bulkCategoryKey(entry.key) == key) return entry.value;
     }
     return Colors.grey.shade500.toARGB32();
+  }
+
+  String? _categoryIconId(String category) {
+    final key = bulkCategoryKey(category);
+    final stagedIcon = _newCategoryIconsByKey[key];
+    if (stagedIcon != null) return stagedIcon;
+    for (final entry in widget.availableCategoryIcons.entries) {
+      if (bulkCategoryKey(entry.key) == key) return entry.value;
+    }
+    return null;
   }
 
   void _stageCategoryHex(String hex) {
@@ -309,11 +333,17 @@ class _BulkCategoryEditorSheetState extends State<BulkCategoryEditorSheet> {
       if (existingCoverage.isEmpty) {
         _extraAddedCategories.add(category);
         _newCategoryColorsByKey[key] = _newCategoryColor.toARGB32();
+        if (_newCategoryIconId != null && _newCategoryIconId!.isNotEmpty) {
+          _newCategoryIconsByKey[key] = _newCategoryIconId!;
+        } else {
+          _newCategoryIconsByKey.remove(key);
+        }
         _coverageCache = null; // _extraAddedCategories changed → recompute.
       }
       _categoryIntents[key] = BulkCategoryIntent.add;
       _newCategoryNameController.clear();
       _newCategoryColor = generateRandomLightColor();
+      _newCategoryIconId = null;
       _createExpanded = false;
     });
   }
@@ -349,6 +379,7 @@ class _BulkCategoryEditorSheetState extends State<BulkCategoryEditorSheet> {
               return _BulkCategoryChip(
                 coverage: item,
                 color: Color(_categoryColor(item.category)),
+                iconId: _categoryIconId(item.category),
                 intent: intent,
                 onPressed: () {
                   hapticSelection();
@@ -382,8 +413,14 @@ class _BulkCategoryEditorSheetState extends State<BulkCategoryEditorSheet> {
                   child: _InlineCategoryCreator(
                     nameController: _newCategoryNameController,
                     color: _newCategoryColor,
+                    iconId: _newCategoryIconId,
                     onNameChanged: (_) => setState(() {}),
                     onColorHexChanged: _stageCategoryHex,
+                    onIconChanged: (String? iconId) {
+                      setState(() {
+                        _newCategoryIconId = iconId;
+                      });
+                    },
                     onStage: _stageNewCategory,
                   ),
                 )
@@ -437,15 +474,19 @@ class _InlineCategoryCreator extends StatelessWidget {
   const _InlineCategoryCreator({
     required this.nameController,
     required this.color,
+    this.iconId,
     required this.onNameChanged,
     required this.onColorHexChanged,
+    required this.onIconChanged,
     required this.onStage,
   });
 
   final TextEditingController nameController;
   final Color color;
+  final String? iconId;
   final ValueChanged<String> onNameChanged;
   final ValueChanged<String> onColorHexChanged;
+  final ValueChanged<String?> onIconChanged;
   final VoidCallback onStage;
 
   @override
@@ -458,9 +499,11 @@ class _InlineCategoryCreator extends StatelessWidget {
         CategoryEditorFields(
           nameController: nameController,
           color: color,
+          iconId: iconId,
           autofocusName: true,
           onNameChanged: onNameChanged,
           onColorHexChanged: onColorHexChanged,
+          onIconChanged: onIconChanged,
         ),
         const SizedBox(height: 12),
         Align(
@@ -503,12 +546,14 @@ class _BulkCategoryChip extends StatelessWidget {
   const _BulkCategoryChip({
     required this.coverage,
     required this.color,
+    this.iconId,
     required this.intent,
     required this.onPressed,
   });
 
   final BulkCategoryCoverage coverage;
   final Color color;
+  final String? iconId;
   final BulkCategoryIntent intent;
   final VoidCallback onPressed;
 
@@ -528,6 +573,7 @@ class _BulkCategoryChip extends StatelessWidget {
       onPressed: onPressed,
       label: coverage.category,
       color: color,
+      iconId: iconId,
       state: visualState,
     );
   }

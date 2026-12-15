@@ -7,6 +7,7 @@ import 'package:obtainium/components/app_bottom_sheet.dart';
 import 'package:obtainium/components/app_page_section_title.dart';
 import 'package:obtainium/components/app_dropdown_field.dart';
 import 'package:obtainium/components/category_action_chip.dart';
+import 'package:obtainium/components/category_icon_picker.dart';
 import 'package:obtainium/components/generated_form_model.dart';
 import 'package:obtainium/components/m3e_slider_theme.dart';
 import 'package:obtainium/components/theme_accent_settings_section.dart';
@@ -17,6 +18,7 @@ import 'package:obtainium/theme/app_dialog_theme.dart';
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/theme/app_form_field_styles.dart';
 import 'package:obtainium/theme/app_page_icon_colors.dart';
+import 'package:obtainium/utils/category_icons.dart';
 import 'package:obtainium/utils/color_utils.dart';
 import 'package:obtainium/widgets/help_hint_icon.dart';
 import 'package:flutter_typeahead/flutter_typeahead.dart';
@@ -185,16 +187,18 @@ IconButton _helpUrlButton(String helpUrl) {
 }
 
 /// Unified bottom-sheet for creating or editing a category.
-/// Label field with live chip preview at top, shared color slider below,
-/// and a single sheet-level "Save" button.
-/// Returns ({Color color, String name}) or null if dismissed.
+/// Label field with live chip preview at top, icon picker, shared color slider
+/// below, and a single sheet-level "Save" button.
+/// Returns ({Color color, String name, String? iconId}) or null if dismissed.
 class _CategoryColorPickerSheet extends StatefulWidget {
   const _CategoryColorPickerSheet({
     required this.initialColor,
     required this.initialName,
+    this.initialIconId,
   });
   final Color initialColor;
   final String initialName;
+  final String? initialIconId;
 
   @override
   State<_CategoryColorPickerSheet> createState() =>
@@ -203,12 +207,14 @@ class _CategoryColorPickerSheet extends StatefulWidget {
 
 class _CategoryColorPickerSheetState extends State<_CategoryColorPickerSheet> {
   late Color _staged;
+  String? _stagedIconId;
   late final TextEditingController _nameCtrl;
 
   @override
   void initState() {
     super.initState();
     _staged = widget.initialColor;
+    _stagedIconId = widget.initialIconId;
     _nameCtrl = TextEditingController(text: widget.initialName);
   }
 
@@ -236,9 +242,15 @@ class _CategoryColorPickerSheetState extends State<_CategoryColorPickerSheet> {
         CategoryEditorFields(
           nameController: _nameCtrl,
           color: _staged,
+          iconId: _stagedIconId,
           autofocusName: widget.initialName.isEmpty,
           onNameChanged: (_) => setState(() {}),
           onColorHexChanged: _stageHex,
+          onIconChanged: (String? iconId) {
+            setState(() {
+              _stagedIconId = iconId;
+            });
+          },
         ),
         const SizedBox(height: 16),
         Row(
@@ -252,7 +264,11 @@ class _CategoryColorPickerSheetState extends State<_CategoryColorPickerSheet> {
             FilledButton(
               onPressed: name.isEmpty
                   ? null
-                  : () => Navigator.pop(context, (color: _staged, name: name)),
+                  : () => Navigator.pop(context, (
+                      color: _staged,
+                      name: name,
+                      iconId: _stagedIconId,
+                    )),
               child: Text(tr('save')),
             ),
           ],
@@ -263,17 +279,19 @@ class _CategoryColorPickerSheetState extends State<_CategoryColorPickerSheet> {
 }
 
 /// Opens [_CategoryColorPickerSheet] for creating or editing a category.
-/// Returns ({Color color, String name}) or null if dismissed.
-Future<({Color color, String name})?> showCategorySheet(
+/// Returns ({Color color, String name, String? iconId}) or null if dismissed.
+Future<({Color color, String name, String? iconId})?> showCategorySheet(
   BuildContext context, {
   required Color initialColor,
   required String initialName,
+  String? initialIconId,
 }) {
-  return showAppModalSheet<({Color color, String name})>(
+  return showAppModalSheet<({Color color, String name, String? iconId})>(
     context: context,
     builder: (_) => _CategoryColorPickerSheet(
       initialColor: initialColor,
       initialName: initialName,
+      initialIconId: initialIconId,
     ),
   );
 }
@@ -290,6 +308,8 @@ class CategoryEditorFields extends StatelessWidget {
     required this.color,
     required this.onNameChanged,
     required this.onColorHexChanged,
+    this.iconId,
+    this.onIconChanged,
     this.autofocusName = false,
   });
 
@@ -297,6 +317,8 @@ class CategoryEditorFields extends StatelessWidget {
   final Color color;
   final ValueChanged<String> onNameChanged;
   final ValueChanged<String> onColorHexChanged;
+  final String? iconId;
+  final ValueChanged<String?>? onIconChanged;
   final bool autofocusName;
   static const int nameMaxLength = 20;
 
@@ -304,6 +326,10 @@ class CategoryEditorFields extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final String hex = categoryColorToHex(color);
+    final CategoryIconOption? selectedOption = categoryIconOptionFor(iconId);
+    final String previewLabel = nameController.text.trim().isEmpty
+        ? tr('label')
+        : nameController.text.trim();
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -339,6 +365,56 @@ class CategoryEditorFields extends StatelessWidget {
             ),
           ],
         ),
+        if (onIconChanged != null) ...[
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              OutlinedButton.icon(
+                key: const ValueKey<String>('category_icon_picker_button'),
+                onPressed: () async {
+                  final CategoryIconSelection? selection =
+                      await showCategoryIconPickerSheet(
+                        context,
+                        selectedIconId: iconId,
+                        accentColor: color,
+                      );
+                  if (selection != null) {
+                    onIconChanged!(selection.iconId);
+                  }
+                },
+                icon: selectedOption != null
+                    ? CategorySymbolIcon(icon: selectedOption.icon, size: 18)
+                    : const Icon(Icons.add_reaction_outlined, size: 18),
+                label: Text(
+                  selectedOption != null
+                      ? selectedOption.label
+                      : tr('categoryIcon'),
+                ),
+              ),
+              if (selectedOption != null)
+                IconButton(
+                  key: const ValueKey<String>('category_icon_clear_button'),
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  tooltip: tr('clearIcon'),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => onIconChanged!(null),
+                ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: CategoryActionChip(
+                    label: previewLabel,
+                    color: color,
+                    iconId: iconId,
+                    state: CategoryActionChipState.plain,
+                    outerPadding: EdgeInsets.zero,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
         const SizedBox(height: 16),
         CustomHueColorSlider(
           seedHex: hex,
@@ -951,6 +1027,7 @@ class _GeneratedFormState extends State<GeneratedForm> {
   int forceUpdateKeyCount = 0;
   final Map<String, TextEditingController> _textFieldControllers = {};
   final Map<String, Map<String, MapEntry<int, bool>>> _initialTagValues = {};
+  final Map<String, Map<String, String>> _tagIcons = {};
 
   void _disposeTextFieldControllers() {
     for (final TextEditingController controller
@@ -1096,6 +1173,7 @@ class _GeneratedFormState extends State<GeneratedForm> {
   void initForm() {
     _disposeTextFieldControllers();
     _initialTagValues.clear();
+    _tagIcons.clear();
     // Initialize form values as all empty
     values.clear();
     for (var row in widget.items) {
@@ -1109,6 +1187,7 @@ class _GeneratedFormState extends State<GeneratedForm> {
           _initialTagValues[e.key] = cloneCategoryTagInputValueMap(
             initialValue,
           );
+          _tagIcons[e.key] = Map<String, String>.from(e.tagIcons);
         } else {
           values[e.key] = e.value;
           if (e is GeneratedFormTextField && e.invertToggleKey != null) {
@@ -1449,6 +1528,10 @@ class _GeneratedFormState extends State<GeneratedForm> {
           // close over the for-loop variables r and e, which have stale
           // (final-iteration) values by the time the closures are invoked.
           final tagInput = widget.items[r][e] as GeneratedFormTagInput;
+          final Map<String, String> fieldTagIcons = _tagIcons.putIfAbsent(
+            fieldKey,
+            () => Map<String, String>.from(tagInput.tagIcons),
+          );
           Future<void> onAddPressed() async {
             final NavigatorState navigator = Navigator.of(context);
             final result = await showCategorySheet(
@@ -1471,7 +1554,15 @@ class _GeneratedFormState extends State<GeneratedForm> {
                 !(someSelected && singleSelect),
               );
               values[fieldKey] = temp;
+              if (result.iconId != null && result.iconId!.isNotEmpty) {
+                fieldTagIcons[result.name] = result.iconId!;
+              } else {
+                fieldTagIcons.remove(result.name);
+              }
             });
+            tagInput.onTagIconsChanged?.call(
+              Map<String, String>.from(fieldTagIcons),
+            );
             someValueChanged();
           }
 
@@ -1548,6 +1639,7 @@ class _GeneratedFormState extends State<GeneratedForm> {
                               child: CategoryActionChip(
                                 label: e2.key,
                                 color: Color(e2.value.key),
+                                iconId: fieldTagIcons[e2.key],
                                 state: chipState,
                                 onPressed: () {
                                   onCategoryChipSelected(!currentlySelected);
@@ -1579,6 +1671,7 @@ class _GeneratedFormState extends State<GeneratedForm> {
                                   navigator.context,
                                   initialColor: Color(oldEntry.value.key),
                                   initialName: oldEntry.key,
+                                  initialIconId: fieldTagIcons[oldEntry.key],
                                 );
                                 if (!mounted || result == null) return;
                                 // Renaming onto another category would merge
@@ -1591,13 +1684,23 @@ class _GeneratedFormState extends State<GeneratedForm> {
                                 setState(() {
                                   if (result.name != oldEntry.key) {
                                     temp.remove(oldEntry.key);
+                                    fieldTagIcons.remove(oldEntry.key);
                                   }
                                   temp[result.name] = MapEntry(
                                     result.color.toARGB32(),
                                     oldEntry.value.value,
                                   );
+                                  if (result.iconId != null &&
+                                      result.iconId!.isNotEmpty) {
+                                    fieldTagIcons[result.name] = result.iconId!;
+                                  } else {
+                                    fieldTagIcons.remove(result.name);
+                                  }
                                   values[fieldKey] = temp;
                                 });
+                                tagInput.onTagIconsChanged?.call(
+                                  Map<String, String>.from(fieldTagIcons),
+                                );
                                 someValueChanged();
                               },
                               icon: const Icon(Icons.edit_outlined),
@@ -1620,11 +1723,23 @@ class _GeneratedFormState extends State<GeneratedForm> {
                                     final temp =
                                         values[fieldKey]
                                             as Map<String, MapEntry<int, bool>>;
+                                    final List<String> deletedKeys = temp
+                                        .entries
+                                        .where((entry) => entry.value.value)
+                                        .map((entry) => entry.key)
+                                        .toList();
                                     temp.removeWhere(
                                       (key, value) => value.value,
                                     );
+                                    for (final String deletedKey
+                                        in deletedKeys) {
+                                      fieldTagIcons.remove(deletedKey);
+                                    }
                                     values[fieldKey] = temp;
                                   });
+                                  tagInput.onTagIconsChanged?.call(
+                                    Map<String, String>.from(fieldTagIcons),
+                                  );
                                   someValueChanged();
                                 }
 

@@ -454,6 +454,8 @@ class GeneratedFormTagInput extends GeneratedFormItem {
   late bool allowTagManagement;
   late bool showSelectedCheckmark;
   late bool showChangeIntentIcons;
+  Map<String, String> tagIcons;
+  ValueChanged<Map<String, String>>? onTagIconsChanged;
   GeneratedFormTagInput(
     super.key, {
     super.label,
@@ -470,6 +472,8 @@ class GeneratedFormTagInput extends GeneratedFormItem {
     this.allowTagManagement = true,
     this.showSelectedCheckmark = false,
     this.showChangeIntentIcons = true,
+    this.tagIcons = const {},
+    this.onTagIconsChanged,
   });
 
   @override
@@ -493,6 +497,8 @@ class GeneratedFormTagInput extends GeneratedFormItem {
       allowTagManagement: allowTagManagement,
       showSelectedCheckmark: showSelectedCheckmark,
       showChangeIntentIcons: showChangeIntentIcons,
+      tagIcons: Map<String, String>.from(tagIcons),
+      onTagIconsChanged: onTagIconsChanged,
     );
   }
 }
