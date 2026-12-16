@@ -255,6 +255,68 @@ class ControllerNavigation {
 
   static GlobalKey<NavigatorState>? _registeredNavigatorKey;
 
+  static final List<bool Function()> _focusFirstAppEntryHandlers =
+      <bool Function()>[];
+
+  /// Registers a handler (pushed by [AppsPageState]) that moves focus to the
+  /// first visible app entry in the active Apps list.
+  static void pushFocusFirstAppEntryHandler(bool Function() handler) {
+    _focusFirstAppEntryHandlers.remove(handler);
+    _focusFirstAppEntryHandlers.add(handler);
+  }
+
+  /// Unregisters a previously registered first-app-entry focus handler.
+  static void popFocusFirstAppEntryHandler(bool Function() handler) {
+    _focusFirstAppEntryHandlers.remove(handler);
+  }
+
+  /// Invokes the topmost registered [AppsPageState] first-app-entry handler.
+  static bool requestFocusFirstAppEntry() {
+    for (int i = _focusFirstAppEntryHandlers.length - 1; i >= 0; i--) {
+      if (_focusFirstAppEntryHandlers[i]()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Schedules [requestFocusFirstAppEntry] after the current frame when
+  /// controller focus highlights are active.
+  static void scheduleFocusFirstAppEntry() {
+    if (!focusHighlightActive.value) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!focusHighlightActive.value) return;
+      requestFocusFirstAppEntry();
+    });
+  }
+
+  /// Whether [child] is the same element as or a descendant of [ancestor].
+  static bool isContextDescendantOf(
+    BuildContext? child,
+    BuildContext? ancestor,
+  ) {
+    if (child == null || ancestor == null) return false;
+    if (!child.mounted || !ancestor.mounted) return false;
+    if (identical(child, ancestor)) return true;
+    bool found = false;
+    child.visitAncestorElements((Element element) {
+      if (identical(element, ancestor)) {
+        found = true;
+        return false;
+      }
+      return true;
+    });
+    return found;
+  }
+
+  /// Whether the current primary focus is inside [rootContext]'s widget tree.
+  static bool isFocusInsideContext(BuildContext? rootContext) {
+    if (rootContext == null || !rootContext.mounted) return false;
+    final FocusNode? primary = FocusManager.instance.primaryFocus;
+    if (primary == null) return false;
+    return isContextDescendantOf(primary.context, rootContext);
+  }
+
   static bool isValidVisibleFocusNode(FocusNode? node) {
     if (node == null || node is FocusScopeNode) return false;
     if (!node.canRequestFocus || node.skipTraversal) return false;
@@ -264,6 +326,44 @@ class ControllerNavigation {
     if (ro is! RenderBox || !ro.attached || !ro.hasSize) return false;
     if (ro.size.isEmpty) return false;
     return true;
+  }
+
+  /// Finds the first valid visible leaf [FocusNode] inside [rootContext] in
+  /// reading order, optionally filtered by [predicate].
+  static FocusNode? findFirstMatchingInContext(
+    BuildContext? rootContext, {
+    bool Function(FocusNode node)? predicate,
+  }) {
+    if (rootContext == null || !rootContext.mounted) return null;
+    final FocusScopeNode scope = FocusScope.of(rootContext);
+    final List<FocusNode> candidates = <FocusNode>[];
+    for (final FocusNode node in scope.traversalDescendants) {
+      if (!isValidVisibleFocusNode(node)) continue;
+      if (!isContextDescendantOf(node.context, rootContext)) continue;
+      if (predicate != null && !predicate(node)) continue;
+      candidates.add(node);
+    }
+    if (candidates.isEmpty) return null;
+    final Iterable<FocusNode> sorted = ReadingOrderTraversalPolicy()
+        .sortDescendants(candidates, scope);
+    return sorted.isNotEmpty ? sorted.first : candidates.first;
+  }
+
+  /// Focuses the first valid visible leaf [FocusNode] inside [rootContext]
+  /// (optionally filtered by [predicate]).
+  static bool focusFirstInContext(
+    BuildContext? rootContext, {
+    bool Function(FocusNode node)? predicate,
+  }) {
+    final FocusNode? candidate = findFirstMatchingInContext(
+      rootContext,
+      predicate: predicate,
+    );
+    if (candidate != null) {
+      candidate.requestFocus();
+      return true;
+    }
+    return false;
   }
 
   /// Finds and focuses the first visible, focusable leaf control inside the

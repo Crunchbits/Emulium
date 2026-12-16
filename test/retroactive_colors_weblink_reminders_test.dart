@@ -353,8 +353,8 @@ void main() {
       );
       expect(find.text('Nintendo'), findsOneWidget);
 
-      // Switch back to Material Symbols, choose Red preset, and pick an icon.
-      await tester.tap(find.text('Material Symbols'));
+      // Switch back to Material, choose Red preset, and pick an icon.
+      await tester.tap(find.text('Material'));
       await tester.pumpAndSettle();
       await tester.tap(
         find.byKey(const ValueKey<String>('icon_color_preset_#E53935')),

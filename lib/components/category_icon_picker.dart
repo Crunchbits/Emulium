@@ -24,61 +24,113 @@ class CategoryIconSelection {
   final String? iconId;
 }
 
-/// Opens a dialog displaying the MIT license and attribution for the bundled
-/// RetroActive SVG icon library (`baxysquare/baxy-retroarch-themes`).
+/// Opens a dialog displaying attributions and licenses for the bundled
+/// third-party icon libraries (RetroActive MIT + ES-DE System Icon Set CC0 1.0).
 Future<void> showRetroActiveLicenseDialog(BuildContext context) async {
-  String licenseText;
+  String retroLicenseText;
   try {
-    licenseText = await rootBundle.loadString(kRetroActiveLicenseAssetPath);
+    retroLicenseText = await rootBundle.loadString(
+      kRetroActiveLicenseAssetPath,
+    );
   } catch (_) {
-    licenseText =
+    retroLicenseText =
         '$kRetroActiveAttributionTitle\n'
         'Author: $kRetroActiveAttributionAuthor\n'
         'Source: $kRetroActiveRepoUrl\n'
         'License: MIT License';
   }
+  String esdeLicenseText;
+  try {
+    esdeLicenseText = await rootBundle.loadString(kEsdeLicenseAssetPath);
+  } catch (_) {
+    esdeLicenseText =
+        '$kEsdeAttributionTitle\n'
+        'Author: $kEsdeAttributionAuthor\n'
+        'Source: $kEsdeRepoUrl\n'
+        'License: CC0 1.0 Universal (Public Domain)';
+  }
   if (!context.mounted) return;
   await showDialog<void>(
     context: context,
     builder: (BuildContext dialogContext) {
+      final ThemeData dialogTheme = Theme.of(dialogContext);
+      final TextStyle? titleStyle = dialogTheme.textTheme.titleSmall?.copyWith(
+        fontWeight: FontWeight.w600,
+      );
+      final TextStyle? monoStyle = dialogTheme.textTheme.bodySmall?.copyWith(
+        fontFamily: 'monospace',
+      );
       return AlertDialog(
         title: Text(tr('iconCreditsAndLicenses')),
         contentPadding: appDialogContentPadding,
         content: SizedBox(
-          width: 420,
+          width: 440,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Text(kRetroActiveAttributionTitle, style: titleStyle),
+                const SizedBox(height: 6),
                 Text(
                   tr('retroActiveAttributionSummary'),
-                  style: Theme.of(dialogContext).textTheme.bodyMedium,
+                  style: dialogTheme.textTheme.bodyMedium,
                 ),
-                const SizedBox(height: 12),
-                SelectableText(
-                  licenseText.trim(),
-                  style: Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
-                    fontFamily: 'monospace',
+                const SizedBox(height: 6),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: () {
+                      unawaited(
+                        launchUrlString(
+                          kRetroActiveRepoUrl,
+                          mode: LaunchMode.externalApplication,
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                    label: Text(
+                      '${tr('viewSource')} (${tr('iconLibraryRetroActive')})',
+                    ),
                   ),
                 ),
+                const SizedBox(height: 4),
+                SelectableText(retroLicenseText.trim(), style: monoStyle),
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Divider(),
+                ),
+                Text(kEsdeAttributionTitle, style: titleStyle),
+                const SizedBox(height: 6),
+                Text(
+                  tr('esdeAttributionSummary'),
+                  style: dialogTheme.textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: () {
+                      unawaited(
+                        launchUrlString(
+                          kEsdeRepoUrl,
+                          mode: LaunchMode.externalApplication,
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                    label: Text(
+                      '${tr('viewSource')} (${tr('iconLibraryEsde')})',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                SelectableText(esdeLicenseText.trim(), style: monoStyle),
               ],
             ),
           ),
         ),
         actions: [
-          TextButton.icon(
-            onPressed: () {
-              unawaited(
-                launchUrlString(
-                  kRetroActiveRepoUrl,
-                  mode: LaunchMode.externalApplication,
-                ),
-              );
-            },
-            icon: const Icon(Icons.open_in_new_rounded, size: 18),
-            label: Text(tr('viewSource')),
-          ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: Text(tr('ok')),
@@ -247,8 +299,10 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
   final FocusNode _searchFocusNode = FocusNode();
   late final List<String> _materialGroups;
   late final List<String> _retroGroups;
+  late final List<String> _esdeGroups;
   late final TabController _materialTabController;
   late final TabController _retroTabController;
+  late final TabController _esdeTabController;
   late final ControllerScopeCallbacks _controllerScope;
   late AppIconLibrary _selectedLibrary;
   Color? _customMaterialColor;
@@ -261,6 +315,7 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
     super.initState();
     _materialGroups = kCategoryIconGroups;
     _retroGroups = kRetroActiveIconGroups;
+    _esdeGroups = kEsdeIconGroups;
     _materialTabController = TabController(
       length: _materialGroups.length,
       vsync: this,
@@ -269,11 +324,17 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
       length: _retroGroups.length,
       vsync: this,
     );
+    _esdeTabController = TabController(
+      length: _esdeGroups.length,
+      vsync: this,
+    );
     final ParsedAppIconId? parsedInitial = parseAppIconId(
       widget.selectedIconId,
     );
     if (parsedInitial != null && parsedInitial.isRetroActive) {
       _selectedLibrary = AppIconLibrary.retroActive;
+    } else if (parsedInitial != null && parsedInitial.isEsde) {
+      _selectedLibrary = AppIconLibrary.esde;
     } else {
       _selectedLibrary = AppIconLibrary.materialSymbols;
       if (parsedInitial != null && parsedInitial.isMaterialSymbol) {
@@ -293,15 +354,17 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
     ControllerNavigation.pushScope(_controllerScope);
   }
 
-  TabController get _activeTabController =>
-      _selectedLibrary == AppIconLibrary.materialSymbols
-      ? _materialTabController
-      : _retroTabController;
+  TabController get _activeTabController => switch (_selectedLibrary) {
+    AppIconLibrary.materialSymbols => _materialTabController,
+    AppIconLibrary.retroActive => _retroTabController,
+    AppIconLibrary.esde => _esdeTabController,
+  };
 
-  List<String> get _activeGroups =>
-      _selectedLibrary == AppIconLibrary.materialSymbols
-      ? _materialGroups
-      : _retroGroups;
+  List<String> get _activeGroups => switch (_selectedLibrary) {
+    AppIconLibrary.materialSymbols => _materialGroups,
+    AppIconLibrary.retroActive => _retroGroups,
+    AppIconLibrary.esde => _esdeGroups,
+  };
 
   bool _cycleTab(int delta) {
     final List<String> groups = _activeGroups;
@@ -321,6 +384,7 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
     _searchController.dispose();
     _materialTabController.dispose();
     _retroTabController.dispose();
+    _esdeTabController.dispose();
     super.dispose();
   }
 
@@ -526,9 +590,17 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
     final Map<String, List<CategoryIconOption>> filteredByGroup =
         <String, List<CategoryIconOption>>{
           for (final String group in groups)
-            group: isMaterial
-                ? searchCategoryIcons(_query, group: group)
-                : searchRetroActiveIcons(_query, group: group),
+            group: switch (_selectedLibrary) {
+              AppIconLibrary.materialSymbols => searchCategoryIcons(
+                _query,
+                group: group,
+              ),
+              AppIconLibrary.retroActive => searchRetroActiveIcons(
+                _query,
+                group: group,
+              ),
+              AppIconLibrary.esde => searchEsdeIcons(_query, group: group),
+            },
         };
 
     final Widget bodyContent = TabBarView(
@@ -549,6 +621,19 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
         );
       }).toList(),
     );
+
+    final String? attributionFooterText = switch (_selectedLibrary) {
+      AppIconLibrary.materialSymbols => null,
+      AppIconLibrary.retroActive => tr('retroActiveAttributionShort'),
+      AppIconLibrary.esde => tr('esdeAttributionShort'),
+    };
+    final Key? attributionFooterKey = switch (_selectedLibrary) {
+      AppIconLibrary.materialSymbols => null,
+      AppIconLibrary.retroActive => const ValueKey<String>(
+        'retroactive_attribution_footer',
+      ),
+      AppIconLibrary.esde => const ValueKey<String>('esde_attribution_footer'),
+    };
 
     return AppSheetScaffold(
       expand: true,
@@ -580,19 +665,40 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
             ],
           ),
           const SizedBox(height: 10),
-          // Dual-library switcher: Material Symbols | RetroActive
+          // Tri-library switcher: Material | RetroActive | ES-DE
           SegmentedButton<AppIconLibrary>(
             key: const ValueKey<String>('icon_library_segmented_button'),
+            style: SegmentedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
             segments: <ButtonSegment<AppIconLibrary>>[
               ButtonSegment<AppIconLibrary>(
                 value: AppIconLibrary.materialSymbols,
-                label: Text(tr('iconLibraryMaterialSymbols')),
-                icon: const Icon(Icons.interests_rounded, size: 18),
+                label: Text(
+                  tr('iconLibraryMaterialShort'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                icon: const Icon(Icons.interests_rounded, size: 16),
               ),
               ButtonSegment<AppIconLibrary>(
                 value: AppIconLibrary.retroActive,
-                label: Text(tr('iconLibraryRetroActive')),
-                icon: const Icon(Icons.sports_esports_rounded, size: 18),
+                label: Text(
+                  tr('iconLibraryRetroActive'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                icon: const Icon(Icons.sports_esports_rounded, size: 16),
+              ),
+              ButtonSegment<AppIconLibrary>(
+                value: AppIconLibrary.esde,
+                label: Text(
+                  tr('iconLibraryEsde'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                icon: const Icon(Icons.videogame_asset_rounded, size: 16),
               ),
             ],
             selected: <AppIconLibrary>{_selectedLibrary},
@@ -649,13 +755,13 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
           ),
         ],
       ),
-      body: isMaterial
+      body: attributionFooterText == null
           ? bodyContent
           : Column(
               children: [
                 Expanded(child: bodyContent),
                 InkWell(
-                  key: const ValueKey<String>('retroactive_attribution_footer'),
+                  key: attributionFooterKey,
                   onTap: () => unawaited(showRetroActiveLicenseDialog(context)),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
@@ -673,7 +779,7 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
                         const SizedBox(width: 6),
                         Flexible(
                           child: Text(
-                            tr('retroActiveAttributionShort'),
+                            attributionFooterText,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodySmall?.copyWith(
@@ -726,12 +832,12 @@ class _IconPickerGridTab extends StatelessWidget {
       );
     }
 
-    final bool isRetroList = matches.first.isRetroActive;
+    final bool isFullColorList = matches.first.isFullColorAsset;
 
     return GridView.builder(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: isRetroList ? 64 : 56,
+        maxCrossAxisExtent: isFullColorList ? 64 : 56,
         mainAxisSpacing: 8,
         crossAxisSpacing: 8,
       ),
@@ -745,7 +851,7 @@ class _IconPickerGridTab extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             child: Material(
               color: isSelected
-                  ? (option.isRetroActive
+                  ? (option.isFullColorAsset
                         ? highlightBg.withValues(alpha: 0.28)
                         : (customMaterialColor != null
                               ? colorScheme.primaryContainer
@@ -753,7 +859,9 @@ class _IconPickerGridTab extends StatelessWidget {
                   : colorScheme.surfaceContainerHighest,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
-                side: isSelected && (option.isRetroActive || customMaterialColor != null)
+                side:
+                    isSelected &&
+                        (option.isFullColorAsset || customMaterialColor != null)
                     ? BorderSide(color: highlightBg, width: 2)
                     : BorderSide.none,
               ),
@@ -761,7 +869,7 @@ class _IconPickerGridTab extends StatelessWidget {
               child: InkWell(
                 onTap: () {
                   hapticSelection();
-                  final String resultId = option.isRetroActive
+                  final String resultId = option.isFullColorAsset
                       ? option.id
                       : formatAppIconId(
                           option.id,
@@ -778,12 +886,23 @@ class _IconPickerGridTab extends StatelessWidget {
                           fit: BoxFit.contain,
                           semanticsLabel: option.label,
                         )
+                      : option.isEsde && option.assetPath != null
+                      ? Image.asset(
+                          option.assetPath!,
+                          width: 38,
+                          height: 38,
+                          fit: BoxFit.contain,
+                          filterQuality: FilterQuality.medium,
+                          semanticLabel: option.label,
+                        )
                       : CategorySymbolIcon(
                           icon: option.icon!,
                           size: 24,
                           color:
                               customMaterialColor ??
-                              (isSelected ? highlightFg : colorScheme.onSurface),
+                              (isSelected
+                                  ? highlightFg
+                                  : colorScheme.onSurface),
                           semanticLabel: option.label,
                         ),
                 ),

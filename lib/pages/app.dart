@@ -923,6 +923,7 @@ class AppPage extends StatefulWidget {
     this.openInEditMode = false,
     this.appsListHeroFolderId,
     this.isEmbedded = false,
+    this.onEmbeddedBack,
   });
 
   final String appId;
@@ -935,6 +936,10 @@ class AppPage extends StatefulWidget {
   final bool openInEditMode;
 
   final bool isEmbedded;
+
+  /// Called when Back is pressed while focus is inside an embedded split-screen
+  /// [AppPage], returning focus to the first entry in the Apps list.
+  final VoidCallback? onEmbeddedBack;
 
   @override
   State<AppPage> createState() => _AppPageState();
@@ -1298,6 +1303,9 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
     if (_controllerScope != null) {
       ControllerNavigation.popScope(_controllerScope!);
       _controllerScope = null;
+    }
+    if (!widget.isEmbedded) {
+      ControllerNavigation.scheduleFocusFirstAppEntry();
     }
     WidgetsBinding.instance.removeObserver(this);
     _cancelPendingDetailPageAutoCheck();
@@ -2398,6 +2406,25 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
         onTriggerRight: scrollToBottom,
         onEdit: startEditFromController,
         onStartAction: openOrInstallFromController,
+      );
+      ControllerNavigation.pushScope(_controllerScope!);
+    } else if (widget.onEmbeddedBack != null) {
+      _controllerScope = ControllerScopeCallbacks(
+        onBack: () {
+          if (!mounted) return false;
+          if (!ControllerNavigation.isFocusInsideContext(context)) {
+            return false;
+          }
+          if (_webViewCanGoBack) {
+            unawaited(_handleSourceWebpageBack(context));
+            return true;
+          }
+          if (_editMode) {
+            return false;
+          }
+          widget.onEmbeddedBack!();
+          return true;
+        },
       );
       ControllerNavigation.pushScope(_controllerScope!);
     }

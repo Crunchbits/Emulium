@@ -293,14 +293,17 @@ class _DirectionalIndexedStackState extends State<_DirectionalIndexedStack>
                 Positioned.fill(
                   child: Offstage(
                     offstage: index != _currentIndex && index != _previousIndex,
-                    child: TickerMode(
-                      enabled:
-                          index == _currentIndex || index == _previousIndex,
-                      child: IgnorePointer(
-                        ignoring: _pageIgnoresPointer(index),
-                        child: FractionalTranslation(
-                          translation: _offsetFor(index, _animation.value),
-                          child: widget.children[index],
+                    child: ExcludeFocus(
+                      excluding: index != _currentIndex,
+                      child: TickerMode(
+                        enabled:
+                            index == _currentIndex || index == _previousIndex,
+                        child: IgnorePointer(
+                          ignoring: _pageIgnoresPointer(index),
+                          child: FractionalTranslation(
+                            translation: _offsetFor(index, _animation.value),
+                            child: widget.children[index],
+                          ),
                         ),
                       ),
                     ),
@@ -345,6 +348,10 @@ class HomePageState extends State<HomePage> {
 
   final GlobalKey<_DirectionalIndexedStackState> _pageStackKey =
       GlobalKey<_DirectionalIndexedStackState>();
+  late final List<GlobalKey> _pageSlotKeys = List<GlobalKey>.generate(
+    pages.length,
+    (_) => GlobalKey(),
+  );
   late final List<GlobalKey> _bottomNavItemKeys = List<GlobalKey>.generate(
     pages.length,
     (_) => GlobalKey(),
@@ -1227,6 +1234,24 @@ class HomePageState extends State<HomePage> {
     );
   }
 
+  void _scheduleFocusForActiveTab(int index, {required bool force}) {
+    if (!force && !ControllerNavigation.focusHighlightActive.value) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _activeTabIndex != index) return;
+      final bool isTV = context.read<SettingsProvider>().isTV;
+      if (!force && !ControllerNavigation.focusHighlightActive.value && !isTV) {
+        return;
+      }
+      if (index == 0) {
+        _appsPageState?.focusFirstAppEntry();
+      } else if (index >= 0 && index < _pageSlotKeys.length) {
+        ControllerNavigation.focusFirstInContext(
+          _pageSlotKeys[index].currentContext,
+        );
+      }
+    });
+  }
+
   Future<void> switchToPage(int index) async {
     final int activeIndex = selectedIndexHistory.isEmpty
         ? 0
@@ -1243,7 +1268,8 @@ class HomePageState extends State<HomePage> {
       return;
     }
     final bool keepControllerFocus =
-        ControllerNavigation.focusHighlightActive.value;
+        ControllerNavigation.focusHighlightActive.value ||
+        context.read<SettingsProvider>().isTV;
     FocusManager.instance.primaryFocus?.unfocus();
 
     pageSwitchRequestId += 1;
@@ -1271,7 +1297,7 @@ class HomePageState extends State<HomePage> {
       });
     }
     if (keepControllerFocus) {
-      ControllerNavigation.scheduleFocusRecovery();
+      _scheduleFocusForActiveTab(index, force: true);
     }
   }
 
@@ -1382,6 +1408,7 @@ class HomePageState extends State<HomePage> {
           setState(() {
             selectedIndexHistory.clear();
           });
+          _scheduleFocusForActiveTab(0, force: false);
           return;
         }
         final AppsPageState? appsPageState =
@@ -1518,7 +1545,13 @@ class HomePageState extends State<HomePage> {
                                   key: _pageStackKey,
                                   index: homeNavSelectedIndex,
                                   axis: pageTransitionAxis,
-                                  children: pages.map((p) => p.widget).toList(),
+                                  children: <Widget>[
+                                    for (int i = 0; i < pages.length; i++)
+                                      KeyedSubtree(
+                                        key: _pageSlotKeys[i],
+                                        child: pages[i].widget,
+                                      ),
+                                  ],
                                 ),
                               ),
                             ),
@@ -1537,7 +1570,13 @@ class HomePageState extends State<HomePage> {
                           key: _pageStackKey,
                           index: homeNavSelectedIndex,
                           axis: pageTransitionAxis,
-                          children: pages.map((p) => p.widget).toList(),
+                          children: <Widget>[
+                            for (int i = 0; i < pages.length; i++)
+                              KeyedSubtree(
+                                key: _pageSlotKeys[i],
+                                child: pages[i].widget,
+                              ),
+                          ],
                         ),
                       ),
                       _floatingHomeNavigationBar(

@@ -3677,6 +3677,65 @@ class AppsPageState extends State<AppsPage> {
     ];
   }
 
+  final GlobalKey _appsListPaneKey = GlobalKey();
+  final GlobalKey _detailsPaneKey = GlobalKey();
+
+  /// Moves focus to the first visible app entry in the active Apps list
+  /// (scrolling to the top first if needed so the top entry is mounted),
+  /// falling back to the first selectable control in the list pane when empty.
+  bool focusFirstAppEntry({bool fallbackToFirstControl = true}) {
+    if (!mounted) return false;
+    final BuildContext? listCtx = _appsListPaneKey.currentContext;
+    if (listCtx == null || !listCtx.mounted) return false;
+
+    bool isAppListItemNode(FocusNode node) =>
+        node.context?.findAncestorWidgetOfExactType<_AppListItem>() != null;
+
+    if (_listedAppsCache.isNotEmpty &&
+        scrollController.hasClients &&
+        scrollController.offset > 1.0) {
+      scrollController.jumpTo(0);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final BuildContext? ctx = _appsListPaneKey.currentContext;
+        if (ctx == null || !ctx.mounted) return;
+        final bool focused = ControllerNavigation.focusFirstInContext(
+          ctx,
+          predicate: isAppListItemNode,
+        );
+        if (!focused && fallbackToFirstControl) {
+          ControllerNavigation.focusFirstInContext(ctx);
+        }
+      });
+      return true;
+    }
+
+    final bool focusedItem = ControllerNavigation.focusFirstInContext(
+      listCtx,
+      predicate: isAppListItemNode,
+    );
+    if (focusedItem) return true;
+    if (fallbackToFirstControl) {
+      return ControllerNavigation.focusFirstInContext(listCtx);
+    }
+    return false;
+  }
+
+  /// Schedules [focusFirstAppEntry] after the current frame when controller
+  /// focus highlights or TV mode are active.
+  void scheduleFocusFirstAppEntry({bool force = false}) {
+    if (!mounted) return;
+    final bool active =
+        force ||
+        ControllerNavigation.focusHighlightActive.value ||
+        context.read<SettingsProvider>().isTV;
+    if (!active) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      focusFirstAppEntry();
+    });
+  }
+
   /// Called by [_HomePageState] when the system back button is pressed while
   /// this tab is active. Returns true if the back event was consumed.
   bool handleBack() {
@@ -3686,6 +3745,12 @@ class AppsPageState extends State<AppsPage> {
         navKey.currentState != null &&
         navKey.currentState!.canPop()) {
       navKey.currentState!.pop();
+      return true;
+    }
+    if (ControllerNavigation.isFocusInsideContext(
+      _detailsPaneKey.currentContext,
+    )) {
+      focusFirstAppEntry();
       return true;
     }
     if (_searchExpanded) {
@@ -3842,6 +3907,7 @@ class AppsPageState extends State<AppsPage> {
           ),
         );
       }
+      scheduleFocusFirstAppEntry();
       return;
     }
     setState(() {
@@ -3854,9 +3920,7 @@ class AppsPageState extends State<AppsPage> {
       scrollController.jumpTo(0);
     }
     _notifyHomeFabChromeIfChanged(force: true);
-    if (ControllerNavigation.focusHighlightActive.value) {
-      ControllerNavigation.scheduleFocusRecovery();
-    }
+    scheduleFocusFirstAppEntry();
   }
 
   String _homeTabLabel(SettingsProvider sp) {
@@ -4316,9 +4380,14 @@ class AppsPageState extends State<AppsPage> {
     sp.prefs?.setStringList('collapsedGroups', current.toList());
   }
 
+  bool _handleFocusFirstAppEntryRequest() => focusFirstAppEntry();
+
   @override
   void initState() {
     super.initState();
+    ControllerNavigation.pushFocusFirstAppEntryHandler(
+      _handleFocusFirstAppEntryRequest,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _notifyHomeFabChromeIfChanged(force: true);
     });
@@ -4347,6 +4416,9 @@ class AppsPageState extends State<AppsPage> {
 
   @override
   void dispose() {
+    ControllerNavigation.popFocusFirstAppEntryHandler(
+      _handleFocusFirstAppEntryRequest,
+    );
     _deferredStoreScanTimer?.cancel();
     _storeScanGeneration++;
     scrollController.dispose();
@@ -7637,6 +7709,7 @@ class AppsPageState extends State<AppsPage> {
       },
       child: () {
         final Widget listScaffold = Scaffold(
+          key: _appsListPaneKey,
           // Don't let the keyboard resize the body. A resize repaints the scene
           // on every frame of the keyboard's slide animation, which forces the
           // app bar's progressive blur (a BackdropFilter) to re-rasterize each
@@ -8629,24 +8702,29 @@ class AppsPageState extends State<AppsPage> {
                                     ],
                                   ),
                                 )
-                              : Navigator(
-                                  key: _getDetailsNavKey(
-                                    effectiveSelectedAppId,
+                              : KeyedSubtree(
+                                  key: _detailsPaneKey,
+                                  child: Navigator(
+                                    key: _getDetailsNavKey(
+                                      effectiveSelectedAppId,
+                                    ),
+                                    onGenerateRoute: (RouteSettings settings) {
+                                      final bool openEdit =
+                                          _openSelectedInEditMode;
+                                      if (_openSelectedInEditMode) {
+                                        _openSelectedInEditMode = false;
+                                      }
+                                      return MaterialPageRoute(
+                                        builder: (context) => AppPage(
+                                          appId: effectiveSelectedAppId!,
+                                          isEmbedded: true,
+                                          openInEditMode: openEdit,
+                                          onEmbeddedBack: () =>
+                                              focusFirstAppEntry(),
+                                        ),
+                                      );
+                                    },
                                   ),
-                                  onGenerateRoute: (RouteSettings settings) {
-                                    final bool openEdit =
-                                        _openSelectedInEditMode;
-                                    if (_openSelectedInEditMode) {
-                                      _openSelectedInEditMode = false;
-                                    }
-                                    return MaterialPageRoute(
-                                      builder: (context) => AppPage(
-                                        appId: effectiveSelectedAppId!,
-                                        isEmbedded: true,
-                                        openInEditMode: openEdit,
-                                      ),
-                                    );
-                                  },
                                 )),
                                 ),
                               ],
@@ -8659,12 +8737,15 @@ class AppsPageState extends State<AppsPage> {
                               top: 0,
                               bottom: 0,
                               width: 18,
-                              child: MouseRegion(
-                                cursor: SystemMouseCursors.resizeColumn,
-                                child: GestureDetector(
-                                  key: const ValueKey<String>(
-                                    'apps_split_drag_handle',
-                                  ),
+                              child: ExcludeFocus(
+                                excluding: true,
+                                child: ExcludeSemantics(
+                                  child: MouseRegion(
+                                    cursor: SystemMouseCursors.resizeColumn,
+                                    child: GestureDetector(
+                                      key: const ValueKey<String>(
+                                        'apps_split_drag_handle',
+                                      ),
                                   behavior: HitTestBehavior.translucent,
                                   onLongPressStart: (_) {
                                     hapticLightImpact();
@@ -8744,6 +8825,8 @@ class AppsPageState extends State<AppsPage> {
                                     ),
                                   ),
                                 ),
+                              ),
+                            ),
                               ),
                             ),
                           ],

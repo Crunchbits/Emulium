@@ -2,9 +2,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_symbols_icons/material_symbols_metadata.dart' as ms_meta;
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:obtainium/utils/esde_icons_catalog.dart';
 import 'package:obtainium/utils/material_symbols_rounded_map.dart';
 import 'package:obtainium/utils/retroactive_icons_catalog.dart';
 
+export 'package:obtainium/utils/esde_icons_catalog.dart'
+    show kEsdeCategoryOrder, kEsdeIconPrefix;
 export 'package:obtainium/utils/retroactive_icons_catalog.dart'
     show kRetroActiveCategoryOrder, kRetroActiveIconPrefix;
 
@@ -26,8 +29,16 @@ const String kRetroActiveRepoUrl =
 const String kRetroActiveLicenseAssetPath =
     'assets/icons/retroactive/LICENSE.txt';
 
+/// Attribution metadata for the bundled ES-DE System Icon Set library.
+const String kEsdeAttributionTitle =
+    'ES-DE System Icon Set (System Carousel Color)';
+const String kEsdeAttributionAuthor = 'Zoidburg13';
+const String kEsdeRepoUrl =
+    'https://github.com/Zoidburg13/ES-DE-System-Icon-Set';
+const String kEsdeLicenseAssetPath = 'assets/icons/esde/LICENSE.txt';
+
 /// Built-in icon libraries selectable in the icon picker.
-enum AppIconLibrary { materialSymbols, retroActive }
+enum AppIconLibrary { materialSymbols, retroActive, esde }
 
 /// Parsed components of a persisted icon ID string.
 ///
@@ -35,6 +46,7 @@ enum AppIconLibrary { materialSymbols, retroActive }
 /// - `sports_esports` → Material Symbols (rounded fill) using default theme color
 /// - `sports_esports@#FF5722` → Material Symbols with explicit custom tint color
 /// - `retroactive:nintendo_game_boy` → full-color RetroActive SVG asset
+/// - `esde:snes` → full-color ES-DE System Carousel WebP asset
 class ParsedAppIconId {
   const ParsedAppIconId({
     required this.baseId,
@@ -47,6 +59,7 @@ class ParsedAppIconId {
   final Color? customColor;
 
   bool get isRetroActive => library == AppIconLibrary.retroActive;
+  bool get isEsde => library == AppIconLibrary.esde;
   bool get isMaterialSymbol => library == AppIconLibrary.materialSymbols;
 }
 
@@ -84,6 +97,12 @@ ParsedAppIconId? parseAppIconId(String? rawId) {
       library: AppIconLibrary.retroActive,
     );
   }
+  if (trimmed.startsWith(kEsdeIconPrefix)) {
+    return ParsedAppIconId(
+      baseId: trimmed,
+      library: AppIconLibrary.esde,
+    );
+  }
   final int sepIdx = trimmed.indexOf(kIconColorSeparator);
   if (sepIdx > 0) {
     final String base = trimmed.substring(0, sepIdx).trim();
@@ -106,7 +125,9 @@ ParsedAppIconId? parseAppIconId(String? rawId) {
 /// into the canonical persisted icon ID string.
 String formatAppIconId(String baseId, {Color? customColor}) {
   final String trimmed = baseId.trim();
-  if (trimmed.startsWith(kRetroActiveIconPrefix) || customColor == null) {
+  if (trimmed.startsWith(kRetroActiveIconPrefix) ||
+      trimmed.startsWith(kEsdeIconPrefix) ||
+      customColor == null) {
     return trimmed;
   }
   final int sepIdx = trimmed.indexOf(kIconColorSeparator);
@@ -114,8 +135,8 @@ String formatAppIconId(String baseId, {Color? customColor}) {
   return '$cleanBase$kIconColorSeparator${colorToUpperHex(customColor)}';
 }
 
-/// A built-in icon option from either Google Material Symbols (rounded fill)
-/// or the bundled RetroActive SVG library.
+/// A built-in icon option from Google Material Symbols (rounded fill),
+/// RetroActive SVG, or ES-DE System Icon Set WebP libraries.
 class CategoryIconOption {
   const CategoryIconOption({
     required this.id,
@@ -130,7 +151,7 @@ class CategoryIconOption {
   }) : assert(icon != null || assetPath != null);
 
   /// Stable icon identifier persisted in settings and backups
-  /// (e.g. `sports_esports` or `retroactive:nintendo_game_boy`).
+  /// (e.g. `sports_esports`, `retroactive:nintendo_game_boy`, or `esde:snes`).
   final String id;
 
   /// Human-readable display label used for search and accessibility tooltips.
@@ -140,7 +161,8 @@ class CategoryIconOption {
   /// [library] is [AppIconLibrary.materialSymbols].
   final IconData? icon;
 
-  /// Bundled SVG asset path when [library] is [AppIconLibrary.retroActive].
+  /// Bundled asset path when [library] is [AppIconLibrary.retroActive] (SVG)
+  /// or [AppIconLibrary.esde] (WebP).
   final String? assetPath;
 
   /// Which built-in icon library this option belongs to.
@@ -159,6 +181,8 @@ class CategoryIconOption {
   final String? searchCorpus;
 
   bool get isRetroActive => library == AppIconLibrary.retroActive;
+  bool get isEsde => library == AppIconLibrary.esde;
+  bool get isFullColorAsset => isRetroActive || isEsde;
 
   bool matchesQuery(String normalizedQuery) {
     if (normalizedQuery.isEmpty) return true;
@@ -222,6 +246,7 @@ class CategorySymbolIcon extends StatelessWidget {
 
 /// Unified icon widget that renders:
 /// - Full-color RetroActive SVGs (`retroactive:<slug>`)
+/// - Full-color ES-DE System Carousel WebPs (`esde:<slug>`)
 /// - Google Material Symbols (with optional persisted `@#RRGGBB` custom tint)
 /// - Optional [fallbackIcon] when [iconId] is null or unrecognized.
 class AppCategoryIcon extends StatelessWidget {
@@ -255,6 +280,18 @@ class AppCategoryIcon extends StatelessWidget {
             height: size,
             fit: BoxFit.contain,
             semanticsLabel: semanticLabel ?? retro.label,
+          );
+        }
+      } else if (parsed.isEsde) {
+        final CategoryIconOption? esde = esdeIconOptionFor(parsed.baseId);
+        if (esde?.assetPath != null) {
+          return Image.asset(
+            esde!.assetPath!,
+            width: size,
+            height: size,
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.medium,
+            semanticLabel: semanticLabel ?? esde.label,
           );
         }
       } else {
@@ -485,6 +522,69 @@ void _ensureRetroCatalogInitialized() {
   ]);
 }
 
+List<CategoryIconOption>? _cachedEsdeCatalog;
+Map<String, CategoryIconOption>? _cachedEsdeById;
+Map<String, List<CategoryIconOption>>? _cachedEsdeByGroup;
+List<String>? _cachedEsdeGroups;
+
+void _ensureEsdeCatalogInitialized() {
+  if (_cachedEsdeCatalog != null) return;
+  final List<CategoryIconOption> catalog = <CategoryIconOption>[];
+  final Map<String, CategoryIconOption> byId = <String, CategoryIconOption>{};
+  final Map<String, List<CategoryIconOption>> byGroup =
+      <String, List<CategoryIconOption>>{};
+
+  for (final EsdeIconEntry entry in kEsdeIconEntries) {
+    final StringBuffer corpus = StringBuffer()
+      ..write(entry.label.toLowerCase())
+      ..write(' ')
+      ..write(entry.id.toLowerCase())
+      ..write(' ')
+      ..write(entry.group.toLowerCase());
+    for (final String kw in entry.keywords) {
+      corpus
+        ..write(' ')
+        ..write(kw.toLowerCase());
+    }
+    final CategoryIconOption option = CategoryIconOption(
+      id: entry.id,
+      label: entry.label,
+      assetPath: entry.assetPath,
+      group: entry.group,
+      library: AppIconLibrary.esde,
+      keywords: entry.keywords,
+      searchCorpus: corpus.toString(),
+    );
+    catalog.add(option);
+    byId[option.id] = option;
+    byGroup
+        .putIfAbsent(option.group, () => <CategoryIconOption>[])
+        .add(option);
+  }
+
+  final List<String> orderedGroups = <String>[
+    for (final String g in kEsdeCategoryOrder)
+      if (byGroup.containsKey(g)) g,
+    for (final String g in byGroup.keys)
+      if (!kEsdeCategoryOrder.contains(g)) g,
+  ];
+
+  _cachedEsdeCatalog = List<CategoryIconOption>.unmodifiable(catalog);
+  _cachedEsdeById = Map<String, CategoryIconOption>.unmodifiable(byId);
+  _cachedEsdeByGroup = Map<String, List<CategoryIconOption>>.unmodifiable(<
+    String,
+    List<CategoryIconOption>
+  >{
+    kAllIconsGroup: _cachedEsdeCatalog!,
+    for (final String g in orderedGroups)
+      g: List<CategoryIconOption>.unmodifiable(byGroup[g]!),
+  });
+  _cachedEsdeGroups = List<String>.unmodifiable(<String>[
+    kAllIconsGroup,
+    ...orderedGroups,
+  ]);
+}
+
 /// Complete built-in library of Google Material Symbols (rounded fill) icons.
 List<CategoryIconOption> get kCategoryIconOptions {
   _ensureMaterialCatalogInitialized();
@@ -509,6 +609,18 @@ List<String> get kRetroActiveIconGroups {
   return _cachedRetroGroups!;
 }
 
+/// Complete built-in library of ES-DE System Carousel WebP icons.
+List<CategoryIconOption> get kEsdeIconOptions {
+  _ensureEsdeCatalogInitialized();
+  return _cachedEsdeCatalog!;
+}
+
+/// Ordered tab labels for ES-DE in the icon picker (`All` first).
+List<String> get kEsdeIconGroups {
+  _ensureEsdeCatalogInitialized();
+  return _cachedEsdeGroups!;
+}
+
 /// Looks up a RetroActive [CategoryIconOption] by [iconId], or null.
 CategoryIconOption? retroActiveIconOptionFor(String? iconId) {
   if (iconId == null || !iconId.startsWith(kRetroActiveIconPrefix)) {
@@ -518,32 +630,48 @@ CategoryIconOption? retroActiveIconOptionFor(String? iconId) {
   return _cachedRetroById![iconId];
 }
 
+/// Looks up an ES-DE [CategoryIconOption] by [iconId], or null.
+CategoryIconOption? esdeIconOptionFor(String? iconId) {
+  if (iconId == null || !iconId.startsWith(kEsdeIconPrefix)) {
+    return null;
+  }
+  _ensureEsdeCatalogInitialized();
+  return _cachedEsdeById![iconId];
+}
+
 /// Looks up the [CategoryIconOption] for any supported [iconId] (Material
-/// Symbols with or without `@#RRGGBB`, or `retroactive:<slug>`), or null.
+/// Symbols with or without `@#RRGGBB`, `retroactive:<slug>`, or `esde:<slug>`),
+/// or null.
 CategoryIconOption? categoryIconOptionFor(String? iconId) {
   final ParsedAppIconId? parsed = parseAppIconId(iconId);
   if (parsed == null) return null;
   if (parsed.isRetroActive) {
     return retroActiveIconOptionFor(parsed.baseId);
   }
+  if (parsed.isEsde) {
+    return esdeIconOptionFor(parsed.baseId);
+  }
   if (!kMaterialSymbolsRoundedIcons.containsKey(parsed.baseId)) return null;
   _ensureMaterialCatalogInitialized();
   return _cachedMaterialById![parsed.baseId];
 }
 
-/// Whether [iconId] resolves to a valid icon in either Material Symbols or
-/// RetroActive.
+/// Whether [iconId] resolves to a valid icon in Material Symbols, RetroActive,
+/// or ES-DE.
 bool hasValidAppIcon(String? iconId) {
   final ParsedAppIconId? parsed = parseAppIconId(iconId);
   if (parsed == null) return false;
   if (parsed.isRetroActive) {
     return retroActiveIconOptionFor(parsed.baseId) != null;
   }
+  if (parsed.isEsde) {
+    return esdeIconOptionFor(parsed.baseId) != null;
+  }
   return kMaterialSymbolsRoundedIcons.containsKey(parsed.baseId);
 }
 
 /// Returns the optional custom tint [Color] encoded in [iconId] for Material
-/// Symbols, or null for default auto tinting / RetroActive icons.
+/// Symbols, or null for default auto tinting / full-color icon libraries.
 Color? categoryIconCustomColorFor(String? iconId) {
   final ParsedAppIconId? parsed = parseAppIconId(iconId);
   if (parsed == null || !parsed.isMaterialSymbol) return null;
@@ -551,7 +679,7 @@ Color? categoryIconCustomColorFor(String? iconId) {
 }
 
 /// Looks up the rounded Material Symbol [IconData] for [iconId], or null when
-/// unset, unknown, or when [iconId] is a RetroActive SVG.
+/// unset, unknown, or when [iconId] is a full-color asset icon.
 IconData? categoryIconDataFor(String? iconId) {
   final ParsedAppIconId? parsed = parseAppIconId(iconId);
   if (parsed == null || !parsed.isMaterialSymbol) return null;
@@ -559,7 +687,7 @@ IconData? categoryIconDataFor(String? iconId) {
 }
 
 /// Looks up the rounded Material Symbol [IconData] for a folder's [iconId],
-/// falling back to [kDefaultFolderIcon] when unset, unknown, or RetroActive.
+/// falling back to [kDefaultFolderIcon] when unset, unknown, or full-color.
 IconData folderIconDataFor(String? iconId) =>
     categoryIconDataFor(iconId) ?? kDefaultFolderIcon;
 
@@ -586,6 +714,21 @@ List<CategoryIconOption> searchRetroActiveIcons(
   _ensureRetroCatalogInitialized();
   final List<CategoryIconOption> source =
       _cachedRetroByGroup![group] ?? const <CategoryIconOption>[];
+  final String normalized = query.trim().toLowerCase();
+  if (normalized.isEmpty) return source;
+  return source
+      .where((CategoryIconOption option) => option.matchesQuery(normalized))
+      .toList(growable: false);
+}
+
+/// Filters [kEsdeIconOptions] (or a specific [group] tab) by [query].
+List<CategoryIconOption> searchEsdeIcons(
+  String query, {
+  String group = kAllIconsGroup,
+}) {
+  _ensureEsdeCatalogInitialized();
+  final List<CategoryIconOption> source =
+      _cachedEsdeByGroup![group] ?? const <CategoryIconOption>[];
   final String normalized = query.trim().toLowerCase();
   if (normalized.isEmpty) return source;
   return source

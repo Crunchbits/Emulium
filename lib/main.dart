@@ -29,7 +29,11 @@ import 'package:obtainium/providers/notifications_provider.dart';
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/providers/source_provider.dart';
 import 'package:obtainium/utils/category_icons.dart'
-    show kRetroActiveAttributionTitle, kRetroActiveLicenseAssetPath;
+    show
+        kEsdeAttributionTitle,
+        kEsdeLicenseAssetPath,
+        kRetroActiveAttributionTitle,
+        kRetroActiveLicenseAssetPath;
 import 'package:obtainium/utils/controller_navigation.dart';
 import 'package:obtainium/utils/dynamic_color_utils.dart';
 import 'package:obtainium/widgets/app_toast.dart';
@@ -287,12 +291,19 @@ class MyTaskHandler extends TaskHandler {
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
-    final String text = await rootBundle.loadString(
+    final String retroText = await rootBundle.loadString(
       kRetroActiveLicenseAssetPath,
     );
     yield LicenseEntryWithLineBreaks(
       <String>[kRetroActiveAttributionTitle],
-      text,
+      retroText,
+    );
+    final String esdeText = await rootBundle.loadString(
+      kEsdeLicenseAssetPath,
+    );
+    yield LicenseEntryWithLineBreaks(
+      <String>[kEsdeAttributionTitle],
+      esdeText,
     );
   });
   installDiagnosticErrorLogging();

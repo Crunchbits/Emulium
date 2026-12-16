@@ -4,6 +4,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:obtainium/components/tv_slider_wrapper.dart';
 import 'package:obtainium/components/ui_widgets.dart' show TvFocusRing;
 import 'package:obtainium/providers/settings_provider.dart' show hapticSelection;
 import 'package:obtainium/theme/app_dialog_theme.dart';
@@ -175,18 +176,25 @@ class _IconColorPickerDialogState extends State<_IconColorPickerDialog> {
           ),
         ),
         Expanded(
-          child: SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              activeTrackColor: activeColor,
-              thumbColor: activeColor,
-              trackHeight: 4,
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-            ),
-            child: Slider(
-              value: value.clamp(0, max),
-              min: 0,
-              max: max,
-              onChanged: onChanged,
+          child: TVSliderWrapper(
+            value: value.clamp(0, max),
+            min: 0,
+            max: max,
+            divisions: max > 1 ? max.round() : 20,
+            onChanged: onChanged,
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                activeTrackColor: activeColor,
+                thumbColor: activeColor,
+                trackHeight: 4,
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+              ),
+              child: Slider(
+                value: value.clamp(0, max),
+                min: 0,
+                max: max,
+                onChanged: onChanged,
+              ),
             ),
           ),
         ),
