@@ -3,6 +3,8 @@ import 'dart:io' show File;
 import 'dart:ui' show PlatformDispatcher, PointerDeviceKind;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart'
+    show LicenseEntryWithLineBreaks, LicenseRegistry;
 import 'package:flutter/services.dart';
 import 'package:obtainium/app_distribution.dart';
 import 'package:obtainium/app_ui_scaling.dart';
@@ -26,6 +28,8 @@ import 'package:obtainium/providers/logs_provider.dart';
 import 'package:obtainium/providers/notifications_provider.dart';
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/providers/source_provider.dart';
+import 'package:obtainium/utils/category_icons.dart'
+    show kRetroActiveAttributionTitle, kRetroActiveLicenseAssetPath;
 import 'package:obtainium/utils/controller_navigation.dart';
 import 'package:obtainium/utils/dynamic_color_utils.dart';
 import 'package:obtainium/widgets/app_toast.dart';
@@ -282,6 +286,15 @@ class MyTaskHandler extends TaskHandler {
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    final String text = await rootBundle.loadString(
+      kRetroActiveLicenseAssetPath,
+    );
+    yield LicenseEntryWithLineBreaks(
+      <String>[kRetroActiveAttributionTitle],
+      text,
+    );
+  });
   installDiagnosticErrorLogging();
   final SettingsProvider settingsProvider = SettingsProvider();
   final np = NotificationsProvider();

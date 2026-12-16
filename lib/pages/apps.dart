@@ -253,7 +253,7 @@ class _AppsGroupHeaderDelegate extends SliverPersistentHeaderDelegate {
     double shrinkOffset,
     bool overlapsContent,
   ) {
-    final IconData? leadingIcon = categoryIconDataFor(titleIconId);
+    final bool hasLeadingIcon = hasValidAppIcon(titleIconId);
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         12,
@@ -263,10 +263,10 @@ class _AppsGroupHeaderDelegate extends SliverPersistentHeaderDelegate {
       ),
       child: M3eCollapsibleGroupHeader(
         title: title,
-        titleLeading: leadingIcon == null
+        titleLeading: !hasLeadingIcon
             ? null
-            : CategorySymbolIcon(
-                icon: leadingIcon,
+            : AppCategoryIcon(
+                iconId: titleIconId,
                 size: 18,
                 color: colorScheme.onSurface,
               ),
@@ -1128,14 +1128,20 @@ class _AppListItem extends StatelessWidget {
     final String changesButtonString = app.app.releaseDate == null
         ? (showChangesFn != null ? tr('changes') : '')
         : formatDeviceOrderedNumericDate(app.app.releaseDate!);
+    final DateTime? webLinkOpened = isWebLink
+        ? webLinkLastOpenedAt(app.app)
+        : null;
+    final bool webLinkDue = isWebLink && isWebLinkReminderDue(app.app);
+    final String webLinkDateText = webLinkOpened != null
+        ? formatDeviceOrderedNumericDate(webLinkOpened)
+        : tr('never');
 
     final bool hasTrailingWidgets =
         skipActive ||
         (!skipActive && hasUpdate) ||
         (!skipActive && !hasUpdate && hasUncertainUpdate);
 
-    final bool showVersionColumn =
-        !isWebLink && !hideVersionAndChangelog && showVersionBadge;
+    final bool showVersionColumn = !hideVersionAndChangelog && showVersionBadge;
 
     final Widget? trailingRow = (!showVersionColumn && !hasTrailingWidgets)
         ? null
@@ -1148,7 +1154,67 @@ class _AppListItem extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                if (showVersionColumn)
+                if (showVersionColumn && isWebLink)
+                  Flexible(
+                    child: Semantics(
+                      container: true,
+                      label: webLinkDue
+                          ? '${tr('lastOpened')}: $webLinkDateText (${tr('webLinkDueToCheck')})'
+                          : '${tr('lastOpened')}: $webLinkDateText',
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (webLinkDue) ...[
+                                Icon(
+                                  Icons.notifications_active_rounded,
+                                  size: 14,
+                                  color: colorScheme.primary,
+                                ),
+                                const SizedBox(width: 4),
+                              ],
+                              Flexible(
+                                child: Text(
+                                  webLinkDateText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.end,
+                                  style: TextStyle(
+                                    fontStyle: webLinkOpened == null
+                                        ? FontStyle.italic
+                                        : null,
+                                    fontWeight: webLinkDue
+                                        ? FontWeight.w600
+                                        : null,
+                                    color: webLinkDue
+                                        ? colorScheme.primary
+                                        : (webLinkOpened == null
+                                              ? colorScheme.onSurfaceVariant
+                                              : null),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (webLinkDue)
+                            Text(
+                              tr('webLinkDueToCheck'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colorScheme.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  )
+                else if (showVersionColumn)
                   Flexible(
                     // Its own TalkBack target (upstream #3398, b7e32b00), so
                     // the row keeps reading the app and opening it, and the
@@ -1547,12 +1613,13 @@ class _AppListItem extends StatelessWidget {
                     final String notesPreview = showNotesBadge
                         ? appNotesPreviewText(app.app)
                         : '';
-                    final IconData? badgeIcon = showNotesBadge
-                        ? categoryIconDataFor(appBadgeIconId(app.app))
+                    final String? badgeIconId = showNotesBadge
+                        ? appBadgeIconId(app.app)
                         : null;
+                    final bool hasBadgeIcon = hasValidAppIcon(badgeIconId);
                     final bool showNotesRow =
                         showNotesBadge &&
-                        (notesPreview.isNotEmpty || badgeIcon != null);
+                        (notesPreview.isNotEmpty || hasBadgeIcon);
                     if (!showAuthorBadge && !showNotesRow) return null;
 
                     Widget? buildNotesLine() {
@@ -1567,14 +1634,14 @@ class _AppListItem extends StatelessWidget {
                           fontStyle: isPlaceholder ? FontStyle.italic : null,
                         ),
                       );
-                      if (badgeIcon == null) return textWidget;
+                      if (!hasBadgeIcon) return textWidget;
                       return Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Padding(
                             padding: const EdgeInsets.only(top: 1),
-                            child: CategorySymbolIcon(
-                              icon: badgeIcon,
+                            child: AppCategoryIcon(
+                              iconId: badgeIconId,
                               size: 15,
                               color: colorScheme.onSurfaceVariant,
                             ),
@@ -2006,6 +2073,7 @@ class _SwipeableListItemState extends State<_SwipeableListItem>
         if (app != null && isWebLinkApp(app)) {
           final String url = app.url.trim();
           if (url.isNotEmpty) {
+            unawaited(provider.recordWebLinkOpened(app.listingKey));
             unawaited(
               launchUrlString(url, mode: LaunchMode.externalApplication),
             );
@@ -2028,6 +2096,9 @@ class _SwipeableListItemState extends State<_SwipeableListItem>
       case SwipeAction.openAppSource:
         final String? sourceUrl = app?.url.trim();
         if (sourceUrl != null && sourceUrl.isNotEmpty) {
+          if (app != null && isWebLinkApp(app)) {
+            unawaited(provider.recordWebLinkOpened(app.listingKey));
+          }
           unawaited(
             launchUrlString(
               sourceUrl,
@@ -3804,6 +3875,7 @@ class AppsPageState extends State<AppsPage> {
         id: null,
         label: _homeTabLabel(sp),
         icon: _homeTabIconData(sp),
+        iconId: sp.homeTabIcon,
         useMaterialSymbol: true,
         updateCount: _homeUpdateCountCache,
       ),
@@ -3812,6 +3884,7 @@ class AppsPageState extends State<AppsPage> {
           id: folder.id,
           label: folder.name,
           icon: folderIconDataFor(folder.iconId),
+          iconId: folder.iconId,
           useMaterialSymbol: true,
           updateCount: _folderUpdateCountsCache[folder.id] ?? 0,
         ),
@@ -3928,6 +4001,7 @@ class AppsPageState extends State<AppsPage> {
       final String targetUrl = appInMem.app.url.trim();
       if (targetUrl.isEmpty) return false;
       hapticSelection();
+      unawaited(appsProvider.recordWebLinkOpened(appInMem.listingKey));
       unawaited(
         launchUrlString(targetUrl, mode: LaunchMode.externalApplication),
       );
@@ -4390,14 +4464,14 @@ class AppsPageState extends State<AppsPage> {
     VoidCallback onDelete, {
     String? leadingIconId,
   }) {
-    final IconData? iconData = categoryIconDataFor(leadingIconId);
+    final bool hasLeadingIcon = hasValidAppIcon(leadingIconId);
     return InputChip(
-      label: iconData == null
+      label: !hasLeadingIcon
           ? Text(label, style: const TextStyle(fontSize: 12))
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                CategorySymbolIcon(icon: iconData, size: 15),
+                AppCategoryIcon(iconId: leadingIconId, size: 15),
                 const SizedBox(width: 4),
                 Text(label, style: const TextStyle(fontSize: 12)),
               ],
@@ -7484,8 +7558,9 @@ class AppsPageState extends State<AppsPage> {
                               size: 18,
                               color: theme.colorScheme.onSurfaceVariant,
                             )
-                          : CategorySymbolIcon(
-                              icon: folderIconDataFor(groupFolder?.iconId),
+                          : AppCategoryIcon(
+                              iconId: groupFolder?.iconId,
+                              fallbackIcon: kDefaultFolderIcon,
                               size: 18,
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
@@ -7636,17 +7711,16 @@ class AppsPageState extends State<AppsPage> {
                                             size: 22,
                                           )
                                         : currentFolder != null
-                                        ? CategorySymbolIcon(
-                                            icon: folderIconDataFor(
-                                              currentFolder.iconId,
-                                            ),
+                                        ? AppCategoryIcon(
+                                            iconId: currentFolder.iconId,
+                                            fallbackIcon: kDefaultFolderIcon,
                                             size: 22,
                                           )
                                         : settingsProvider.showFoldersAsTabs
-                                        ? CategorySymbolIcon(
-                                            icon: _homeTabIconData(
-                                              settingsProvider,
-                                            ),
+                                        ? AppCategoryIcon(
+                                            iconId:
+                                                settingsProvider.homeTabIcon,
+                                            fallbackIcon: Symbols.home_rounded,
                                             size: 22,
                                           )
                                         : null),
@@ -7807,10 +7881,14 @@ class AppsPageState extends State<AppsPage> {
                                                       );
                                                     },
                                                     icon: () {
-                                                      final IconData
-                                                      folderIcon =
-                                                          folderIconDataFor(
-                                                            folder.iconId,
+                                                      final Widget
+                                                      folderIconWidget =
+                                                          AppCategoryIcon(
+                                                            iconId:
+                                                                folder.iconId,
+                                                            fallbackIcon:
+                                                                kDefaultFolderIcon,
+                                                            size: 20,
                                                           );
                                                       final int upd =
                                                           folderUpdateCounts[folder
@@ -7836,11 +7914,7 @@ class AppsPageState extends State<AppsPage> {
                                                                 const SizedBox(
                                                                   width: 6,
                                                                 ),
-                                                                CategorySymbolIcon(
-                                                                  icon:
-                                                                      folderIcon,
-                                                                  size: 20,
-                                                                ),
+                                                                folderIconWidget,
                                                               ],
                                                             ),
                                                             Badge(
@@ -7856,10 +7930,7 @@ class AppsPageState extends State<AppsPage> {
                                                           ],
                                                         );
                                                       }
-                                                      return CategorySymbolIcon(
-                                                        icon: folderIcon,
-                                                        size: 20,
-                                                      );
+                                                      return folderIconWidget;
                                                     }(),
                                                     label: Text(
                                                       '${folder.name} '
@@ -9149,8 +9220,9 @@ class AppsPageState extends State<AppsPage> {
                                       width: 52,
                                       height: 52,
                                       child: Center(
-                                        child: CategorySymbolIcon(
-                                          icon: folderIconDataFor(pickedIconId),
+                                        child: AppCategoryIcon(
+                                          iconId: pickedIconId,
+                                          fallbackIcon: kDefaultFolderIcon,
                                           size: 24,
                                           color: Theme.of(
                                             ctx,
@@ -9245,8 +9317,9 @@ class AppsPageState extends State<AppsPage> {
                     ...folders.map(
                       (f) => CheckboxListTile(
                         title: Text(f.name),
-                        secondary: CategorySymbolIcon(
-                          icon: folderIconDataFor(f.iconId),
+                        secondary: AppCategoryIcon(
+                          iconId: f.iconId,
+                          fallbackIcon: kDefaultFolderIcon,
                           size: 24,
                         ),
                         value: selected.contains(f.id),
@@ -9714,9 +9787,6 @@ class AppsPageState extends State<AppsPage> {
               await _removeFolderFromAllApps(folder.id);
             }
 
-            final IconData stagedHomeIconData =
-                categoryIconDataFor(stagedHomeIconId) ?? Symbols.home_rounded;
-
             return AppSheetContent(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -9737,8 +9807,9 @@ class AppsPageState extends State<AppsPage> {
                         left: 16,
                         right: 4,
                       ),
-                      leading: CategorySymbolIcon(
-                        icon: _homeTabIconData(settingsProvider),
+                      leading: AppCategoryIcon(
+                        iconId: settingsProvider.homeTabIcon,
+                        fallbackIcon: Symbols.home_rounded,
                         size: 24,
                       ),
                       title: Text(_homeTabLabel(settingsProvider)),
@@ -9846,8 +9917,10 @@ class AppsPageState extends State<AppsPage> {
                                             child: Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
-                                                CategorySymbolIcon(
-                                                  icon: stagedHomeIconData,
+                                                AppCategoryIcon(
+                                                  iconId: stagedHomeIconId,
+                                                  fallbackIcon:
+                                                      Symbols.home_rounded,
                                                   size: 20,
                                                 ),
                                                 const SizedBox(width: 8),
@@ -9945,8 +10018,9 @@ class AppsPageState extends State<AppsPage> {
                             left: 16,
                             right: 4,
                           ),
-                          leading: CategorySymbolIcon(
-                            icon: folderIconDataFor(folder.iconId),
+                          leading: AppCategoryIcon(
+                            iconId: folder.iconId,
+                            fallbackIcon: kDefaultFolderIcon,
                             size: 24,
                           ),
                           title: Text(folder.name),
@@ -10604,8 +10678,9 @@ class _InlineFolderEditorState extends State<_InlineFolderEditor> {
                     width: 52,
                     height: 52,
                     child: Center(
-                      child: CategorySymbolIcon(
-                        icon: folderIconDataFor(_iconId),
+                      child: AppCategoryIcon(
+                        iconId: _iconId,
+                        fallbackIcon: kDefaultFolderIcon,
                         size: 24,
                         color: _iconId != null
                             ? theme.colorScheme.onPrimaryContainer
@@ -11210,8 +11285,7 @@ class _CategoryChipsRow extends StatelessWidget {
         final List<double> chipWidths = [];
         for (final category in categories) {
           final double textW = calculateTextWidth(category);
-          final bool hasIcon =
-              categoryIconDataFor(categoryIcons[category]) != null;
+          final bool hasIcon = hasValidAppIcon(categoryIcons[category]);
           final double chipW =
               textW + chipPaddingFootprint + (hasIcon ? chipIconFootprint : 0);
           chipWidths.add(chipW);

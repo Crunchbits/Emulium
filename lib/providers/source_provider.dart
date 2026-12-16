@@ -72,7 +72,21 @@ export 'package:obtainium/app_sources/weblink.dart'
         WebLink,
         kWebLinkDefaultNote,
         kWebLinkDefaultBadgeIcon,
-        isWebLinkApp;
+        kWebLinkLastOpenedAtKey,
+        kWebLinkReminderDaysKey,
+        kWebLinkReminderBaselineAtKey,
+        kWebLinkReminderNotifiedForCycleKey,
+        kWebLinkReminderPresetDays,
+        isWebLinkApp,
+        webLinkLastOpenedAt,
+        webLinkReminderDays,
+        webLinkReminderBaselineAt,
+        webLinkNextReminderAt,
+        isWebLinkReminderDue,
+        shouldNotifyWebLinkReminder,
+        withWebLinkOpenedNow,
+        withWebLinkReminderDays,
+        withWebLinkReminderNotified;
 export 'package:obtainium/models/app.dart';
 export 'package:obtainium/models/typed_settings.dart';
 export 'package:obtainium/services/apk_filter_service.dart';

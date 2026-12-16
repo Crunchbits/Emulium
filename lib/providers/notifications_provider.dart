@@ -30,6 +30,7 @@ const int malwareScanSkippedNotificationId = 9;
 const int errorInstallingUpdatesNotificationId = 10;
 const int versionReviewNotificationId = 11;
 // 12 is taken by UpdateCheckForegroundService (#360), which posts natively.
+const int webLinkReminderNotificationId = 13;
 const int downloadNotificationBaseId = 100;
 
 /// Cancels the update notification [id] once nothing it could list is pending
@@ -225,6 +226,25 @@ class VersionReviewNotification extends ObtainiumNotification {
         tr('updatesAvailableNotifChannel'),
         tr('updatesAvailableNotifDescription'),
         Importance.defaultImportance,
+      );
+}
+
+class WebLinkReminderNotification extends ObtainiumNotification {
+  WebLinkReminderNotification(List<App> links, {int? id})
+    : super(
+        id ?? webLinkReminderNotificationId,
+        tr('webLinkCheckReminder'),
+        links.length == 1
+            ? tr('webLinkReminderDueSingle', args: [links.first.finalName])
+            : tr(
+                'webLinkReminderDueMultiple',
+                args: [links.first.finalName, (links.length - 1).toString()],
+              ),
+        'WEB_LINK_REMINDERS',
+        tr('webLinkRemindersNotifChannel'),
+        tr('webLinkRemindersNotifDescription'),
+        Importance.defaultImportance,
+        appId: _tapListingKey(links),
       );
 }
 

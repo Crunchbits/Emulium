@@ -148,6 +148,7 @@ flutter:
   assets:
     - assets/translations/
     - assets/graphics/
+    - assets/icons/retroactive/
     # CA roots for opt-in certificate pinning and RuStore's Mintsifry root
     # (services/http_service.dart).
     - assets/ca-certs/

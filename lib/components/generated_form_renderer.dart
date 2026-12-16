@@ -383,7 +383,7 @@ class CategoryEditorFields extends StatelessWidget {
                   }
                 },
                 icon: selectedOption != null
-                    ? CategorySymbolIcon(icon: selectedOption.icon, size: 18)
+                    ? AppCategoryIcon(iconId: iconId, size: 18)
                     : const Icon(Icons.add_reaction_outlined, size: 18),
                 label: Text(
                   selectedOption != null

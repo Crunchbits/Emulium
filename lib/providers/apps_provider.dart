@@ -2073,6 +2073,30 @@ class AppsProvider with ChangeNotifier {
     }
     return added;
   }
+
+  /// Stamps [kWebLinkLastOpenedAtKey] to now (resetting any due reminder cycle)
+  /// when a generic Web Link entry is opened via Emulium.
+  Future<void> recordWebLinkOpened(String listingKey) async {
+    final App? current = apps[listingKey]?.app;
+    if (current == null || !isWebLinkApp(current)) return;
+    await saveApps(
+      <App>[withWebLinkOpenedNow(current)],
+      attemptToCorrectInstallStatus: false,
+      updateInstalledInfo: false,
+    );
+  }
+
+  /// Updates the manual-check reminder interval (in days; 0 = Off) for a
+  /// generic Web Link entry.
+  Future<void> setWebLinkReminderDays(String listingKey, int days) async {
+    final App? current = apps[listingKey]?.app;
+    if (current == null || !isWebLinkApp(current)) return;
+    await saveApps(
+      <App>[withWebLinkReminderDays(current, days)],
+      attemptToCorrectInstallStatus: false,
+      updateInstalledInfo: false,
+    );
+  }
 }
 
 /// The WorkManager constraints every background task runs under, from the
@@ -2439,6 +2463,29 @@ Future<void> bgUpdateCheck(
     }
   } else {
     unawaited(bgLogs.add('BG update task: No apps due for checking.'));
+  }
+
+  // Check manual-check reminders for generic Web Link bookmarks even when no
+  // regular apps were due for network update checks.
+  final DateTime reminderNow = DateTime.now();
+  final List<App> dueWebLinks = <App>[
+    for (final AppInMemory entry in appsProvider.apps.values)
+      if (shouldNotifyWebLinkReminder(entry.app, now: reminderNow)) entry.app,
+  ];
+  if (dueWebLinks.isNotEmpty) {
+    unawaited(
+      notificationsProvider.notify(WebLinkReminderNotification(dueWebLinks)),
+    );
+    await appsProvider.saveApps(
+      dueWebLinks.map(withWebLinkReminderNotified).toList(),
+      attemptToCorrectInstallStatus: false,
+      updateInstalledInfo: false,
+    );
+    unawaited(
+      bgLogs.add(
+        'BG update task: Notified ${dueWebLinks.length} due Web Link reminder(s).',
+      ),
+    );
   }
   // Pending updates are only worth gathering when background installs are on
   // (#3070); checks themselves run whenever the interval is set.

@@ -155,8 +155,8 @@ class CategoryActionChip extends StatelessWidget {
         avatar = Icon(Icons.close, size: 18, color: foregroundColor);
     }
 
-    final IconData? categoryIcon = categoryIconDataFor(iconId);
-    final bool hasLeadingVisual = avatar != null || categoryIcon != null;
+    final bool hasCategoryIcon = hasValidAppIcon(iconId);
+    final bool hasLeadingVisual = avatar != null || hasCategoryIcon;
 
     return Padding(
       padding: outerPadding,
@@ -183,9 +183,9 @@ class CategoryActionChip extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (avatar != null) ...[avatar, const SizedBox(width: 6)],
-                if (categoryIcon != null) ...[
-                  CategorySymbolIcon(
-                    icon: categoryIcon,
+                if (hasCategoryIcon) ...[
+                  AppCategoryIcon(
+                    iconId: iconId,
                     size: 16,
                     color: foregroundColor,
                   ),

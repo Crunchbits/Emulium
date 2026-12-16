@@ -1,10 +1,18 @@
+import 'dart:async';
+
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:obtainium/components/app_bottom_sheet.dart';
+import 'package:obtainium/components/icon_color_picker_dialog.dart';
+import 'package:obtainium/components/ui_widgets.dart' show TvFocusRing;
 import 'package:obtainium/providers/settings_provider.dart';
+import 'package:obtainium/theme/app_dialog_theme.dart';
 import 'package:obtainium/theme/app_form_field_styles.dart';
 import 'package:obtainium/utils/category_icons.dart';
 import 'package:obtainium/utils/controller_navigation.dart';
+import 'package:url_launcher/url_launcher_string.dart';
 
 /// Result returned by [showCategoryIconPickerSheet].
 ///
@@ -16,8 +24,74 @@ class CategoryIconSelection {
   final String? iconId;
 }
 
-/// Opens a searchable, tabbed modal bottom sheet listing the full built-in
-/// Google Material Symbols (rounded fill) icon library.
+/// Opens a dialog displaying the MIT license and attribution for the bundled
+/// RetroActive SVG icon library (`baxysquare/baxy-retroarch-themes`).
+Future<void> showRetroActiveLicenseDialog(BuildContext context) async {
+  String licenseText;
+  try {
+    licenseText = await rootBundle.loadString(kRetroActiveLicenseAssetPath);
+  } catch (_) {
+    licenseText =
+        '$kRetroActiveAttributionTitle\n'
+        'Author: $kRetroActiveAttributionAuthor\n'
+        'Source: $kRetroActiveRepoUrl\n'
+        'License: MIT License';
+  }
+  if (!context.mounted) return;
+  await showDialog<void>(
+    context: context,
+    builder: (BuildContext dialogContext) {
+      return AlertDialog(
+        title: Text(tr('iconCreditsAndLicenses')),
+        contentPadding: appDialogContentPadding,
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  tr('retroActiveAttributionSummary'),
+                  style: Theme.of(dialogContext).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 12),
+                SelectableText(
+                  licenseText.trim(),
+                  style: Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
+                    fontFamily: 'monospace',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () {
+              unawaited(
+                launchUrlString(
+                  kRetroActiveRepoUrl,
+                  mode: LaunchMode.externalApplication,
+                ),
+              );
+            },
+            icon: const Icon(Icons.open_in_new_rounded, size: 18),
+            label: Text(tr('viewSource')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(tr('ok')),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+/// Opens a searchable, dual-library, tabbed modal bottom sheet listing the
+/// built-in Google Material Symbols (with optional custom color tint) and
+/// RetroActive SVG icon libraries.
 Future<CategoryIconSelection?> showCategoryIconPickerSheet(
   BuildContext context, {
   String? selectedIconId,
@@ -35,7 +109,7 @@ Future<CategoryIconSelection?> showCategoryIconPickerSheet(
 }
 
 /// Compact row used in App Edit and Add App Notes cards to pick or clear a
-/// Material Symbols (rounded fill) badge icon prepended to the app's notes.
+/// badge icon (Material Symbols or RetroActive) prepended to the app's notes.
 class AppBadgePickerRow extends StatelessWidget {
   const AppBadgePickerRow({
     super.key,
@@ -51,14 +125,14 @@ class AppBadgePickerRow extends StatelessWidget {
     final ThemeData theme = Theme.of(context);
     final ColorScheme colorScheme = theme.colorScheme;
     final CategoryIconOption? selectedOption = categoryIconOptionFor(iconId);
-    final IconData? iconData = selectedOption?.icon ?? categoryIconDataFor(iconId);
+    final bool hasIcon = hasValidAppIcon(iconId);
 
     return Row(
       children: [
         Tooltip(
           message: tr('pickAppBadgeIcon'),
           child: Material(
-            color: iconData != null
+            color: hasIcon
                 ? colorScheme.primaryContainer
                 : colorScheme.surfaceContainerHighest,
             borderRadius: BorderRadius.circular(12),
@@ -81,9 +155,9 @@ class AppBadgePickerRow extends StatelessWidget {
                 width: 44,
                 height: 44,
                 child: Center(
-                  child: iconData != null
-                      ? CategorySymbolIcon(
-                          icon: iconData,
+                  child: hasIcon
+                      ? AppCategoryIcon(
+                          iconId: iconId,
                           size: 22,
                           color: colorScheme.onPrimaryContainer,
                         )
@@ -136,7 +210,7 @@ class AppBadgePickerRow extends StatelessWidget {
             ),
           ),
         ),
-        if (iconData != null)
+        if (hasIcon)
           IconButton(
             key: const ValueKey<String>('app_badge_clear_button'),
             tooltip: tr('noIcon'),
@@ -168,19 +242,46 @@ class _CategoryIconPickerSheet extends StatefulWidget {
 }
 
 class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
-  late final List<String> _groups;
-  late final TabController _tabController;
+  late final List<String> _materialGroups;
+  late final List<String> _retroGroups;
+  late final TabController _materialTabController;
+  late final TabController _retroTabController;
   late final ControllerScopeCallbacks _controllerScope;
+  late AppIconLibrary _selectedLibrary;
+  Color? _customMaterialColor;
+  String? _initialMaterialBaseId;
+  Color? _initialMaterialColor;
   String _query = '';
 
   @override
   void initState() {
     super.initState();
-    _groups = kCategoryIconGroups;
-    _tabController = TabController(length: _groups.length, vsync: this);
+    _materialGroups = kCategoryIconGroups;
+    _retroGroups = kRetroActiveIconGroups;
+    _materialTabController = TabController(
+      length: _materialGroups.length,
+      vsync: this,
+    );
+    _retroTabController = TabController(
+      length: _retroGroups.length,
+      vsync: this,
+    );
+    final ParsedAppIconId? parsedInitial = parseAppIconId(
+      widget.selectedIconId,
+    );
+    if (parsedInitial != null && parsedInitial.isRetroActive) {
+      _selectedLibrary = AppIconLibrary.retroActive;
+    } else {
+      _selectedLibrary = AppIconLibrary.materialSymbols;
+      if (parsedInitial != null && parsedInitial.isMaterialSymbol) {
+        _initialMaterialBaseId = parsedInitial.baseId;
+        _initialMaterialColor = parsedInitial.customColor;
+        _customMaterialColor = parsedInitial.customColor;
+      }
+    }
     _controllerScope = ControllerScopeCallbacks(
       onShoulderLeft: () => _cycleTab(-1),
       onShoulderRight: () => _cycleTab(1),
@@ -192,12 +293,24 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
     ControllerNavigation.pushScope(_controllerScope);
   }
 
+  TabController get _activeTabController =>
+      _selectedLibrary == AppIconLibrary.materialSymbols
+      ? _materialTabController
+      : _retroTabController;
+
+  List<String> get _activeGroups =>
+      _selectedLibrary == AppIconLibrary.materialSymbols
+      ? _materialGroups
+      : _retroGroups;
+
   bool _cycleTab(int delta) {
-    if (_groups.length <= 1) return true;
-    final int next = (_tabController.index + delta) % _groups.length;
-    final int wrapped = next < 0 ? next + _groups.length : next;
+    final List<String> groups = _activeGroups;
+    if (groups.length <= 1) return true;
+    final TabController controller = _activeTabController;
+    final int next = (controller.index + delta) % groups.length;
+    final int wrapped = next < 0 ? next + groups.length : next;
     hapticSelection();
-    _tabController.animateTo(wrapped);
+    controller.animateTo(wrapped);
     return true;
   }
 
@@ -206,7 +319,8 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
     ControllerNavigation.popScope(_controllerScope);
     _searchFocusNode.dispose();
     _searchController.dispose();
-    _tabController.dispose();
+    _materialTabController.dispose();
+    _retroTabController.dispose();
     super.dispose();
   }
 
@@ -215,22 +329,226 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
     return group;
   }
 
+  bool get _canApplyColorOnlyToExistingIcon =>
+      _selectedLibrary == AppIconLibrary.materialSymbols &&
+      _initialMaterialBaseId != null &&
+      _customMaterialColor != _initialMaterialColor;
+
+  Future<void> _openCustomColorDialog() async {
+    final IconData? previewIcon = _initialMaterialBaseId != null
+        ? categoryIconDataFor(_initialMaterialBaseId)
+        : null;
+    final Color? picked = await showIconColorPickerDialog(
+      context,
+      initialColor: _customMaterialColor ?? widget.accentColor,
+      previewIcon: previewIcon,
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _customMaterialColor = picked.withAlpha(255);
+      });
+    }
+  }
+
+  Widget _buildMaterialColorStrip(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final bool isDefaultSelected = _customMaterialColor == null;
+    final bool isCustomNonPreset =
+        _customMaterialColor != null &&
+        !kMaterialIconColorPresets.any(
+          (Color c) => c.toARGB32() == _customMaterialColor!.toARGB32(),
+        );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 36,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            children: [
+              // Default (auto theme tint) chip
+              TvFocusRing(
+                borderRadius: BorderRadius.circular(18),
+                child: ChoiceChip(
+                  key: const ValueKey<String>('icon_color_default_chip'),
+                  label: Text(tr('defaultColor')),
+                  selected: isDefaultSelected,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) {
+                    hapticSelection();
+                    setState(() => _customMaterialColor = null);
+                  },
+                ),
+              ),
+              const SizedBox(width: 6),
+              // Custom color wheel / sliders / RGB / Hex dialog trigger
+              TvFocusRing(
+                borderRadius: BorderRadius.circular(18),
+                child: ActionChip(
+                  key: const ValueKey<String>('icon_color_custom_button'),
+                  avatar: isCustomNonPreset
+                      ? Container(
+                          width: 16,
+                          height: 16,
+                          decoration: BoxDecoration(
+                            color: _customMaterialColor,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: scheme.outline,
+                              width: 1,
+                            ),
+                          ),
+                        )
+                      : const Icon(Icons.colorize_rounded, size: 16),
+                  label: Text(
+                    isCustomNonPreset
+                        ? colorToUpperHex(_customMaterialColor!)
+                        : tr('customColor'),
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () {
+                    hapticSelection();
+                    unawaited(_openCustomColorDialog());
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              // Preset color swatches
+              for (final Color preset in kMaterialIconColorPresets) ...[
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Center(
+                    child: TvFocusRing(
+                      borderRadius: BorderRadius.circular(16),
+                      child: InkWell(
+                        key: ValueKey<String>(
+                          'icon_color_preset_${colorToUpperHex(preset)}',
+                        ),
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () {
+                          hapticSelection();
+                          setState(() => _customMaterialColor = preset);
+                        },
+                        child: Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: preset,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color:
+                                  _customMaterialColor?.toARGB32() ==
+                                      preset.toARGB32()
+                                  ? scheme.primary
+                                  : scheme.outlineVariant,
+                              width:
+                                  _customMaterialColor?.toARGB32() ==
+                                      preset.toARGB32()
+                                  ? 2.5
+                                  : 1,
+                            ),
+                          ),
+                          child:
+                              _customMaterialColor?.toARGB32() ==
+                                  preset.toARGB32()
+                              ? Icon(
+                                  Icons.check_rounded,
+                                  size: 16,
+                                  color: preset.computeLuminance() > 0.45
+                                      ? Colors.black87
+                                      : Colors.white,
+                                )
+                              : null,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (_canApplyColorOnlyToExistingIcon) ...[
+          const SizedBox(height: 6),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TvFocusRing(
+              borderRadius: BorderRadius.circular(18),
+              child: FilledButton.tonalIcon(
+                key: const ValueKey<String>('icon_color_apply_existing_button'),
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: () {
+                  hapticSelection();
+                  Navigator.pop(
+                    context,
+                    CategoryIconSelection(
+                      formatAppIconId(
+                        _initialMaterialBaseId!,
+                        customColor: _customMaterialColor,
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.check_rounded, size: 16),
+                label: Text(tr('applyColorToCurrentIcon')),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme colorScheme = theme.colorScheme;
     final bool hasQuery = _query.trim().isNotEmpty;
+    final bool isMaterial = _selectedLibrary == AppIconLibrary.materialSymbols;
+    final List<String> groups = _activeGroups;
+    final TabController tabController = _activeTabController;
 
     final Color highlightBg = widget.accentColor ?? colorScheme.primary;
     final Color highlightFg = highlightBg.computeLuminance() > 0.35
         ? Colors.black87
         : Colors.white;
 
+    final ParsedAppIconId? parsedSelected = parseAppIconId(
+      widget.selectedIconId,
+    );
+    final String? selectedBaseId = parsedSelected?.baseId;
+
     final Map<String, List<CategoryIconOption>> filteredByGroup =
         <String, List<CategoryIconOption>>{
-          for (final String group in _groups)
-            group: searchCategoryIcons(_query, group: group),
+          for (final String group in groups)
+            group: isMaterial
+                ? searchCategoryIcons(_query, group: group)
+                : searchRetroActiveIcons(_query, group: group),
         };
+
+    final Widget bodyContent = TabBarView(
+      key: ValueKey<AppIconLibrary>(_selectedLibrary),
+      controller: tabController,
+      children: groups.map((String group) {
+        final List<CategoryIconOption> matches =
+            filteredByGroup[group] ?? const <CategoryIconOption>[];
+        return _IconPickerGridTab(
+          key: PageStorageKey<String>(
+            'icon-picker-tab-${_selectedLibrary.name}-$group',
+          ),
+          matches: matches,
+          selectedBaseId: selectedBaseId,
+          highlightBg: highlightBg,
+          highlightFg: highlightFg,
+          customMaterialColor: isMaterial ? _customMaterialColor : null,
+        );
+      }).toList(),
+    );
 
     return AppSheetScaffold(
       expand: true,
@@ -261,7 +579,33 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
                 ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
+          // Dual-library switcher: Material Symbols | RetroActive
+          SegmentedButton<AppIconLibrary>(
+            key: const ValueKey<String>('icon_library_segmented_button'),
+            segments: <ButtonSegment<AppIconLibrary>>[
+              ButtonSegment<AppIconLibrary>(
+                value: AppIconLibrary.materialSymbols,
+                label: Text(tr('iconLibraryMaterialSymbols')),
+                icon: const Icon(Icons.interests_rounded, size: 18),
+              ),
+              ButtonSegment<AppIconLibrary>(
+                value: AppIconLibrary.retroActive,
+                label: Text(tr('iconLibraryRetroActive')),
+                icon: const Icon(Icons.sports_esports_rounded, size: 18),
+              ),
+            ],
+            selected: <AppIconLibrary>{_selectedLibrary},
+            showSelectedIcon: false,
+            onSelectionChanged: (Set<AppIconLibrary> next) {
+              if (next.isEmpty) return;
+              hapticSelection();
+              setState(() {
+                _selectedLibrary = next.first;
+              });
+            },
+          ),
+          const SizedBox(height: 10),
           TextField(
             controller: _searchController,
             focusNode: _searchFocusNode,
@@ -285,13 +629,18 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
                 ),
             onChanged: (String value) => setState(() => _query = value),
           ),
-          const SizedBox(height: 8),
+          if (isMaterial) ...[
+            const SizedBox(height: 8),
+            _buildMaterialColorStrip(context),
+          ],
+          const SizedBox(height: 6),
           TabBar(
-            controller: _tabController,
+            key: ValueKey<String>('icon-tabs-${_selectedLibrary.name}'),
+            controller: tabController,
             isScrollable: true,
             tabAlignment: TabAlignment.start,
             dividerColor: colorScheme.outlineVariant.withValues(alpha: 0.45),
-            tabs: _groups.map((String group) {
+            tabs: groups.map((String group) {
               final String label = _tabLabel(group);
               if (!hasQuery) return Tab(text: label);
               final int count = filteredByGroup[group]?.length ?? 0;
@@ -300,20 +649,44 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
           ),
         ],
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: _groups.map((String group) {
-          final List<CategoryIconOption> matches =
-              filteredByGroup[group] ?? const <CategoryIconOption>[];
-          return _IconPickerGridTab(
-            key: PageStorageKey<String>('icon-picker-tab-$group'),
-            matches: matches,
-            selectedIconId: widget.selectedIconId,
-            highlightBg: highlightBg,
-            highlightFg: highlightFg,
-          );
-        }).toList(),
-      ),
+      body: isMaterial
+          ? bodyContent
+          : Column(
+              children: [
+                Expanded(child: bodyContent),
+                InkWell(
+                  key: const ValueKey<String>('retroactive_attribution_footer'),
+                  onTap: () => unawaited(showRetroActiveLicenseDialog(context)),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.info_outline_rounded,
+                          size: 14,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            tr('retroActiveAttributionShort'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
     );
   }
 }
@@ -322,15 +695,17 @@ class _IconPickerGridTab extends StatelessWidget {
   const _IconPickerGridTab({
     super.key,
     required this.matches,
-    required this.selectedIconId,
+    required this.selectedBaseId,
     required this.highlightBg,
     required this.highlightFg,
+    required this.customMaterialColor,
   });
 
   final List<CategoryIconOption> matches;
-  final String? selectedIconId;
+  final String? selectedBaseId;
   final Color highlightBg;
   final Color highlightFg;
+  final Color? customMaterialColor;
 
   @override
   Widget build(BuildContext context) {
@@ -351,36 +726,66 @@ class _IconPickerGridTab extends StatelessWidget {
       );
     }
 
+    final bool isRetroList = matches.first.isRetroActive;
+
     return GridView.builder(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 56,
+      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: isRetroList ? 64 : 56,
         mainAxisSpacing: 8,
         crossAxisSpacing: 8,
       ),
       itemCount: matches.length,
       itemBuilder: (BuildContext context, int index) {
         final CategoryIconOption option = matches[index];
-        final bool isSelected = selectedIconId == option.id;
+        final bool isSelected = selectedBaseId == option.id;
         return Tooltip(
           message: option.label,
-          child: Material(
-            color: isSelected
-                ? highlightBg
-                : colorScheme.surfaceContainerHighest,
+          child: TvFocusRing(
             borderRadius: BorderRadius.circular(12),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () {
-                hapticSelection();
-                Navigator.pop(context, CategoryIconSelection(option.id));
-              },
-              child: Center(
-                child: CategorySymbolIcon(
-                  icon: option.icon,
-                  size: 24,
-                  color: isSelected ? highlightFg : colorScheme.onSurface,
-                  semanticLabel: option.label,
+            child: Material(
+              color: isSelected
+                  ? (option.isRetroActive
+                        ? highlightBg.withValues(alpha: 0.28)
+                        : (customMaterialColor != null
+                              ? colorScheme.primaryContainer
+                              : highlightBg))
+                  : colorScheme.surfaceContainerHighest,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: isSelected && (option.isRetroActive || customMaterialColor != null)
+                    ? BorderSide(color: highlightBg, width: 2)
+                    : BorderSide.none,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () {
+                  hapticSelection();
+                  final String resultId = option.isRetroActive
+                      ? option.id
+                      : formatAppIconId(
+                          option.id,
+                          customColor: customMaterialColor,
+                        );
+                  Navigator.pop(context, CategoryIconSelection(resultId));
+                },
+                child: Center(
+                  child: option.isRetroActive && option.assetPath != null
+                      ? SvgPicture.asset(
+                          option.assetPath!,
+                          width: 36,
+                          height: 36,
+                          fit: BoxFit.contain,
+                          semanticsLabel: option.label,
+                        )
+                      : CategorySymbolIcon(
+                          icon: option.icon!,
+                          size: 24,
+                          color:
+                              customMaterialColor ??
+                              (isSelected ? highlightFg : colorScheme.onSurface),
+                          semanticLabel: option.label,
+                        ),
                 ),
               ),
             ),

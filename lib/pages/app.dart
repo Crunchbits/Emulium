@@ -1255,6 +1255,7 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
       final String targetUrl = appData.app.url.trim();
       if (targetUrl.isEmpty) return false;
       hapticSelection();
+      unawaited(appsProvider.recordWebLinkOpened(appData.listingKey));
       unawaited(
         launchUrlString(targetUrl, mode: LaunchMode.externalApplication),
       );
@@ -3185,8 +3186,16 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
           child: Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: () =>
-                  launchUrlString(url, mode: LaunchMode.externalApplication),
+              onTap: () {
+                final AppsProvider ap = iconBuilderContext.read<AppsProvider>();
+                final App? live = ap.apps[widget.appId]?.app;
+                if (live != null &&
+                    isWebLinkApp(live) &&
+                    live.url.trim() == url.trim()) {
+                  unawaited(ap.recordWebLinkOpened(widget.appId));
+                }
+                launchUrlString(url, mode: LaunchMode.externalApplication);
+              },
               onLongPress: hasLongPressMenu
                   ? null
                   : () {
@@ -3712,10 +3721,9 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
           app?.app.additionalSettings['about'] is String
           ? (app!.app.additionalSettings['about'] as String).trim()
           : '';
-      final IconData? badgeIcon = app != null
-          ? categoryIconDataFor(appBadgeIconId(app.app))
-          : null;
-      if (aboutRaw.isEmpty && badgeIcon == null) {
+      final String? badgeIconId = app != null ? appBadgeIconId(app.app) : null;
+      final bool hasBadgeIcon = hasValidAppIcon(badgeIconId);
+      if (aboutRaw.isEmpty && !hasBadgeIcon) {
         return const SizedBox.shrink();
       }
       final ThemeData detailTheme = Theme.of(themeContext);
@@ -3756,7 +3764,7 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
                 blockquoteDecoration: BoxDecoration(
                   color: detailTheme.cardColor,
                 ),
-                textAlign: badgeIcon != null
+                textAlign: hasBadgeIcon
                     ? WrapAlignment.start
                     : WrapAlignment.center,
               ),
@@ -3777,14 +3785,14 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
           ),
         );
       }
-      if (badgeIcon == null) return notesBody;
+      if (!hasBadgeIcon) return notesBody;
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: CategorySymbolIcon(
-              icon: badgeIcon,
+            child: AppCategoryIcon(
+              iconId: badgeIconId,
               size: 20,
               color: detailTheme.colorScheme.primary,
             ),
@@ -3919,6 +3927,11 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
                 ? null
                 : () {
                     hapticSelection();
+                    if (isWebLink) {
+                      unawaited(
+                        appsProvider.recordWebLinkOpened(app.listingKey),
+                      );
+                    }
                     launchUrlString(
                       targetUrl,
                       mode: LaunchMode.externalApplication,
@@ -5953,6 +5966,320 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
 
       final bool isWebLinkEntry = app != null && isWebLinkApp(app.app);
       final bool isGooglePlayEntry = app != null && isGooglePlayApp(app.app);
+
+      Future<void> showWebLinkReminderDialog(App webLinkApp) async {
+        int stagedDays = webLinkReminderDays(webLinkApp);
+        final TextEditingController customDaysController =
+            TextEditingController(
+              text: stagedDays > 0 ? '$stagedDays' : '',
+            );
+        try {
+          final int? pickedDays = await _showPageDialog<int>(
+            hostContext: context,
+            builder: (BuildContext dialogContext) {
+              return StatefulBuilder(
+                builder:
+                    (BuildContext dialogContext, StateSetter setDialogState) {
+                      return AlertDialog(
+                        title: Text(tr('webLinkCheckReminder')),
+                        contentPadding: appDialogContentPadding,
+                        content: SizedBox(
+                          width: 340,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                tr('webLinkReminderExplanation'),
+                                style: Theme.of(dialogContext)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(
+                                      color: Theme.of(
+                                        dialogContext,
+                                      ).colorScheme.onSurfaceVariant,
+                                    ),
+                              ),
+                              const SizedBox(height: 12),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: kWebLinkReminderPresetDays.map((
+                                  int presetDays,
+                                ) {
+                                  final bool selected =
+                                      stagedDays == presetDays;
+                                  final String label = presetDays == 0
+                                      ? tr('off')
+                                      : tr(
+                                          'xDays',
+                                          args: <String>['$presetDays'],
+                                        );
+                                  return TvFocusRing(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: ChoiceChip(
+                                      key: ValueKey<String>(
+                                        'web_link_reminder_preset_$presetDays',
+                                      ),
+                                      label: Text(label),
+                                      selected: selected,
+                                      onSelected: (_) {
+                                        hapticSelection();
+                                        setDialogState(() {
+                                          stagedDays = presetDays;
+                                          customDaysController.text =
+                                              presetDays > 0
+                                              ? '$presetDays'
+                                              : '';
+                                        });
+                                      },
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                              const SizedBox(height: 14),
+                              TextField(
+                                key: const ValueKey<String>(
+                                  'web_link_reminder_custom_days_field',
+                                ),
+                                controller: customDaysController,
+                                keyboardType: TextInputType.number,
+                                inputFormatters: <TextInputFormatter>[
+                                  FilteringTextInputFormatter.digitsOnly,
+                                  LengthLimitingTextInputFormatter(4),
+                                ],
+                                decoration: appPageOutlinedInputDecoration(
+                                  dialogContext,
+                                  labelText: tr('webLinkReminderCustomDays'),
+                                  hintText: '0',
+                                  isDense: true,
+                                ),
+                                onChanged: (String value) {
+                                  final int? parsed = int.tryParse(
+                                    value.trim(),
+                                  );
+                                  setDialogState(() {
+                                    stagedDays =
+                                        (parsed != null && parsed > 0)
+                                        ? parsed.clamp(1, 3650)
+                                        : 0;
+                                  });
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.of(dialogContext).pop(),
+                            child: Text(tr('cancel')),
+                          ),
+                          FilledButton(
+                            key: const ValueKey<String>(
+                              'web_link_reminder_save_button',
+                            ),
+                            onPressed: () {
+                              hapticSelection();
+                              Navigator.of(dialogContext).pop(stagedDays);
+                            },
+                            child: Text(tr('save')),
+                          ),
+                        ],
+                      );
+                    },
+              );
+            },
+          );
+          if (pickedDays != null && mounted) {
+            await appsProvider.setWebLinkReminderDays(
+              webLinkApp.listingKey,
+              pickedDays,
+            );
+          }
+        } finally {
+          customDaysController.dispose();
+        }
+      }
+
+      Widget? webLinkActivityCard;
+      if (isWebLinkEntry) {
+        final App linkApp = app.app;
+        final DateTime? lastOpened = webLinkLastOpenedAt(linkApp);
+        final int reminderDays = webLinkReminderDays(linkApp);
+        final DateTime? nextReminder = webLinkNextReminderAt(linkApp);
+        final bool isDue = isWebLinkReminderDue(linkApp);
+        final ThemeData cardTheme = Theme.of(pageThemeContext);
+        final ColorScheme cardScheme = cardTheme.colorScheme;
+        final String lastOpenedText = lastOpened != null
+            ? formatDeviceOrderedNumericDate(lastOpened)
+            : tr('never');
+        final String reminderValueText = reminderDays <= 0
+            ? tr('off')
+            : tr('webLinkRemindEveryXDays', args: <String>['$reminderDays']);
+        final String? reminderSubtext = reminderDays <= 0
+            ? null
+            : (isDue
+                  ? tr('webLinkDueToCheck')
+                  : (nextReminder != null
+                        ? tr(
+                            'webLinkNextCheckOn',
+                            args: <String>[
+                              formatDeviceOrderedNumericDate(nextReminder),
+                            ],
+                          )
+                        : null));
+
+        webLinkActivityCard = KeyedSubtree(
+          key: const ValueKey<String>('web_link_activity_card'),
+          child: _materialAppPageSectionCard(
+            pageThemeContext,
+            tr('webLinkActivity'),
+            <Widget>[
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: _versionRowLabelWidth,
+                      child: Text(
+                        tr('lastOpened'),
+                        style: cardTheme.textTheme.bodySmall?.copyWith(
+                          color: cardScheme.onSurfaceVariant,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            lastOpenedText,
+                            key: const ValueKey<String>(
+                              'web_link_last_opened_value',
+                            ),
+                            style: cardTheme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w500,
+                              fontStyle: lastOpened == null
+                                  ? FontStyle.italic
+                                  : null,
+                              color: lastOpened == null
+                                  ? cardScheme.onSurfaceVariant
+                                  : cardScheme.onSurface,
+                            ),
+                          ),
+                          if (isDue)
+                            Container(
+                              key: const ValueKey<String>(
+                                'web_link_due_badge',
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: cardScheme.primaryContainer,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.notifications_active_rounded,
+                                    size: 13,
+                                    color: cardScheme.onPrimaryContainer,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    tr('webLinkDueToCheck'),
+                                    style: cardTheme.textTheme.labelSmall
+                                        ?.copyWith(
+                                          color: cardScheme.onPrimaryContainer,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              TvFocusRing(
+                borderRadius: BorderRadius.circular(10),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    key: const ValueKey<String>('web_link_reminder_row'),
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () {
+                      hapticSelection();
+                      unawaited(showWebLinkReminderDialog(linkApp));
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          SizedBox(
+                            width: _versionRowLabelWidth,
+                            child: Text(
+                              tr('webLinkCheckReminder'),
+                              style: cardTheme.textTheme.bodySmall?.copyWith(
+                                color: cardScheme.onSurfaceVariant,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  reminderValueText,
+                                  style: cardTheme.textTheme.bodyMedium
+                                      ?.copyWith(
+                                        color: cardScheme.primary,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                ),
+                                if (reminderSubtext != null)
+                                  Text(
+                                    reminderSubtext,
+                                    style: cardTheme.textTheme.bodySmall
+                                        ?.copyWith(
+                                          color: isDue
+                                              ? cardScheme.primary
+                                              : cardScheme.onSurfaceVariant,
+                                        ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            Icons.edit_outlined,
+                            size: 16,
+                            color: cardScheme.onSurfaceVariant,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+
       return Column(
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -5962,14 +6289,14 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
             ?trackOnlyInstalledErrorCard,
           if (buttonsAtTop && actionButtonsWidget != null) actionButtonsWidget,
           if (!isWebLinkEntry) versionCard,
+          ?webLinkActivityCard,
           ?securityCard,
           detailsCard,
           if ((app?.app.additionalSettings['about'] is String &&
                   (app!.app.additionalSettings['about'] as String)
                       .trim()
                       .isNotEmpty) ||
-              (app != null &&
-                  categoryIconDataFor(appBadgeIconId(app.app)) != null))
+              (app != null && hasValidAppIcon(appBadgeIconId(app.app))))
             _materialAppPageSectionCard(pageThemeContext, tr('notes'), [
               buildAboutBlock(pageThemeContext),
             ]),

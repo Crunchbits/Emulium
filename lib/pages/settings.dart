@@ -18,13 +18,20 @@ import 'package:obtainium/components/app_bottom_sheet.dart';
 import 'package:obtainium/components/access_tokens_sheet.dart';
 import 'package:obtainium/components/app_dropdown_field.dart';
 import 'package:obtainium/components/app_page_section_title.dart';
+import 'package:obtainium/components/category_icon_picker.dart'
+    show showRetroActiveLicenseDialog;
 import 'package:obtainium/components/custom_app_bar.dart';
 import 'package:obtainium/components/performance_recording_control.dart';
 import 'package:obtainium/components/themes_settings_section.dart';
 import 'package:obtainium/components/generated_form_renderer.dart';
 import 'package:obtainium/components/tv_slider_wrapper.dart';
 import 'package:obtainium/components/ui_widgets.dart'
-    show AppSwitch, AppSwitchListTile, ExplainedWhenOff, copyToClipboard;
+    show
+        AppSwitch,
+        AppSwitchListTile,
+        ExplainedWhenOff,
+        TvFocusRing,
+        copyToClipboard;
 import 'package:obtainium/custom_errors.dart';
 import 'package:obtainium/installers/shizuku_plugin.dart';
 import 'package:obtainium/main.dart';
@@ -3845,6 +3852,25 @@ class AboutSectionContent extends StatelessWidget {
                     onLongPress: () => _copyAboutUrl(sp.sourceUrl),
                     icon: _GitHubMarkIcon(color: colorScheme.onPrimary),
                     label: Text(tr('aboutGithubSource')),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 360),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: TvFocusRing(
+                    borderRadius: BorderRadius.circular(20),
+                    child: OutlinedButton.icon(
+                      key: const ValueKey<String>('about_icon_credits_button'),
+                      onPressed: () {
+                        hapticSelection();
+                        unawaited(showRetroActiveLicenseDialog(context));
+                      },
+                      icon: const Icon(Icons.attribution_rounded, size: 20),
+                      label: Text(tr('iconCreditsAndLicenses')),
+                    ),
                   ),
                 ),
               ),

@@ -1,7 +1,12 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_symbols_icons/material_symbols_metadata.dart' as ms_meta;
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:obtainium/utils/material_symbols_rounded_map.dart';
+import 'package:obtainium/utils/retroactive_icons_catalog.dart';
+
+export 'package:obtainium/utils/retroactive_icons_catalog.dart'
+    show kRetroActiveCategoryOrder, kRetroActiveIconPrefix;
 
 /// Synthetic first tab label in the icon picker showing the entire library.
 const String kAllIconsGroup = 'All';
@@ -9,41 +14,151 @@ const String kAllIconsGroup = 'All';
 /// Default rounded Material Symbol shown for folders without a custom icon.
 const IconData kDefaultFolderIcon = Symbols.folder_rounded;
 
-/// A built-in Google Material Symbols (rounded fill) icon available for
-/// category tags and folders.
+/// Separator between a Material Symbols icon ID and an optional custom `#RRGGBB`
+/// tint color (for example, `sports_esports@#FF5722`).
+const String kIconColorSeparator = '@';
+
+/// Attribution metadata for the bundled RetroActive SVG icon library.
+const String kRetroActiveAttributionTitle = 'RetroActive Icon Set (BAXY Themes)';
+const String kRetroActiveAttributionAuthor = 'baxysquare';
+const String kRetroActiveRepoUrl =
+    'https://github.com/baxysquare/baxy-retroarch-themes';
+const String kRetroActiveLicenseAssetPath =
+    'assets/icons/retroactive/LICENSE.txt';
+
+/// Built-in icon libraries selectable in the icon picker.
+enum AppIconLibrary { materialSymbols, retroActive }
+
+/// Parsed components of a persisted icon ID string.
+///
+/// Supported formats:
+/// - `sports_esports` → Material Symbols (rounded fill) using default theme color
+/// - `sports_esports@#FF5722` → Material Symbols with explicit custom tint color
+/// - `retroactive:nintendo_game_boy` → full-color RetroActive SVG asset
+class ParsedAppIconId {
+  const ParsedAppIconId({
+    required this.baseId,
+    required this.library,
+    this.customColor,
+  });
+
+  final String baseId;
+  final AppIconLibrary library;
+  final Color? customColor;
+
+  bool get isRetroActive => library == AppIconLibrary.retroActive;
+  bool get isMaterialSymbol => library == AppIconLibrary.materialSymbols;
+}
+
+/// Formats [color] as an uppercase `#RRGGBB` hex string (alpha is always opaque).
+String colorToUpperHex(Color color) {
+  final int rgb = color.toARGB32() & 0x00FFFFFF;
+  return '#${rgb.toRadixString(16).toUpperCase().padLeft(6, '0')}';
+}
+
+/// Parses `#RRGGBB`, `RRGGBB`, `#RGB`, or `RGB` into an opaque [Color], or null.
+Color? parseIconHexColor(String? raw) {
+  if (raw == null) return null;
+  String cleaned = raw.trim();
+  if (cleaned.startsWith('#')) {
+    cleaned = cleaned.substring(1);
+  }
+  if (cleaned.length == 3) {
+    cleaned = cleaned.split('').map((String c) => '$c$c').join();
+  }
+  if (cleaned.length != 6) return null;
+  final int? rgb = int.tryParse(cleaned, radix: 16);
+  if (rgb == null) return null;
+  return Color(0xFF000000 | rgb);
+}
+
+/// Parses a persisted icon ID string into its base ID, library, and optional
+/// custom Material Symbol color.
+ParsedAppIconId? parseAppIconId(String? rawId) {
+  if (rawId == null) return null;
+  final String trimmed = rawId.trim();
+  if (trimmed.isEmpty) return null;
+  if (trimmed.startsWith(kRetroActiveIconPrefix)) {
+    return ParsedAppIconId(
+      baseId: trimmed,
+      library: AppIconLibrary.retroActive,
+    );
+  }
+  final int sepIdx = trimmed.indexOf(kIconColorSeparator);
+  if (sepIdx > 0) {
+    final String base = trimmed.substring(0, sepIdx).trim();
+    final String colorPart = trimmed.substring(sepIdx + 1).trim();
+    final Color? customColor = parseIconHexColor(colorPart);
+    if (base.isEmpty) return null;
+    return ParsedAppIconId(
+      baseId: base,
+      library: AppIconLibrary.materialSymbols,
+      customColor: customColor,
+    );
+  }
+  return ParsedAppIconId(
+    baseId: trimmed,
+    library: AppIconLibrary.materialSymbols,
+  );
+}
+
+/// Encodes [baseId] and an optional [customColor] (for Material Symbols only)
+/// into the canonical persisted icon ID string.
+String formatAppIconId(String baseId, {Color? customColor}) {
+  final String trimmed = baseId.trim();
+  if (trimmed.startsWith(kRetroActiveIconPrefix) || customColor == null) {
+    return trimmed;
+  }
+  final int sepIdx = trimmed.indexOf(kIconColorSeparator);
+  final String cleanBase = sepIdx > 0 ? trimmed.substring(0, sepIdx) : trimmed;
+  return '$cleanBase$kIconColorSeparator${colorToUpperHex(customColor)}';
+}
+
+/// A built-in icon option from either Google Material Symbols (rounded fill)
+/// or the bundled RetroActive SVG library.
 class CategoryIconOption {
   const CategoryIconOption({
     required this.id,
     required this.label,
-    required this.icon,
     required this.group,
+    this.icon,
+    this.assetPath,
+    this.library = AppIconLibrary.materialSymbols,
     this.keywords = const <String>[],
     this.popularity = 0,
     this.searchCorpus,
-  });
+  }) : assert(icon != null || assetPath != null);
 
-  /// Stable Material Symbols name persisted in settings and backups
-  /// (for example, `sports_esports`).
+  /// Stable icon identifier persisted in settings and backups
+  /// (e.g. `sports_esports` or `retroactive:nintendo_game_boy`).
   final String id;
 
   /// Human-readable display label used for search and accessibility tooltips.
   final String label;
 
-  /// Compile-time constant rounded Material Symbol [IconData] so Flutter's
-  /// icon tree-shaker retains only `MaterialSymbolsRounded.ttf` in release APKs.
-  final IconData icon;
+  /// Compile-time constant rounded Material Symbol [IconData] when
+  /// [library] is [AppIconLibrary.materialSymbols].
+  final IconData? icon;
 
-  /// Official Google Material Symbols category tab name.
+  /// Bundled SVG asset path when [library] is [AppIconLibrary.retroActive].
+  final String? assetPath;
+
+  /// Which built-in icon library this option belongs to.
+  final AppIconLibrary library;
+
+  /// Swipeable category tab name inside its library.
   final String group;
 
   /// Extra terms matched when searching in the icon picker.
   final List<String> keywords;
 
-  /// Popularity score from Google Material Symbols metadata (higher = shown earlier).
+  /// Popularity score (higher = shown earlier in Material Symbols).
   final int popularity;
 
   /// Optional pre-lowercased search text for fast keystroke filtering.
   final String? searchCorpus;
+
+  bool get isRetroActive => library == AppIconLibrary.retroActive;
 
   bool matchesQuery(String normalizedQuery) {
     if (normalizedQuery.isEmpty) return true;
@@ -105,6 +220,67 @@ class CategorySymbolIcon extends StatelessWidget {
   }
 }
 
+/// Unified icon widget that renders:
+/// - Full-color RetroActive SVGs (`retroactive:<slug>`)
+/// - Google Material Symbols (with optional persisted `@#RRGGBB` custom tint)
+/// - Optional [fallbackIcon] when [iconId] is null or unrecognized.
+class AppCategoryIcon extends StatelessWidget {
+  const AppCategoryIcon({
+    super.key,
+    required this.iconId,
+    this.fallbackIcon,
+    this.size = 16,
+    this.color,
+    this.semanticLabel,
+  });
+
+  final String? iconId;
+  final IconData? fallbackIcon;
+  final double size;
+  final Color? color;
+  final String? semanticLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final ParsedAppIconId? parsed = parseAppIconId(iconId);
+    if (parsed != null) {
+      if (parsed.isRetroActive) {
+        final CategoryIconOption? retro = retroActiveIconOptionFor(
+          parsed.baseId,
+        );
+        if (retro?.assetPath != null) {
+          return SvgPicture.asset(
+            retro!.assetPath!,
+            width: size,
+            height: size,
+            fit: BoxFit.contain,
+            semanticsLabel: semanticLabel ?? retro.label,
+          );
+        }
+      } else {
+        final IconData? glyph = kMaterialSymbolsRoundedIcons[parsed.baseId];
+        if (glyph != null) {
+          return CategorySymbolIcon(
+            icon: glyph,
+            size: size,
+            color: parsed.customColor ?? color,
+            semanticLabel: semanticLabel,
+          );
+        }
+      }
+    }
+    if (fallbackIcon != null) {
+      return CategorySymbolIcon(
+        icon: fallbackIcon!,
+        size: size,
+        color: color,
+        semanticLabel: semanticLabel,
+      );
+    }
+    return const SizedBox.shrink();
+  }
+}
+
 String _normalizeGroupLabel(String rawCategory) {
   switch (rawCategory) {
     case 'Audio&Video':
@@ -131,7 +307,7 @@ String _humanizeIconName(String rawName) {
       .join(' ');
 }
 
-List<CategoryIconOption> _buildCatalog() {
+List<CategoryIconOption> _buildMaterialCatalog() {
   final List<String> rawCategories = ms_meta.categoryMap;
   final List<String> rawTags = ms_meta.tagMap;
   final Map<String, ms_meta.SymbolsMetadata> metadataMap = ms_meta.iconMap;
@@ -186,6 +362,7 @@ List<CategoryIconOption> _buildCatalog() {
         label: label,
         icon: icon,
         group: group,
+        library: AppIconLibrary.materialSymbols,
         keywords: List<String>.unmodifiable(keywords),
         popularity: meta?.popularity ?? 0,
         searchCorpus: corpus.toString(),
@@ -204,14 +381,14 @@ List<CategoryIconOption> _buildCatalog() {
   return List<CategoryIconOption>.unmodifiable(options);
 }
 
-List<CategoryIconOption>? _cachedCatalog;
-Map<String, CategoryIconOption>? _cachedById;
-Map<String, List<CategoryIconOption>>? _cachedByGroup;
-List<String>? _cachedGroups;
+List<CategoryIconOption>? _cachedMaterialCatalog;
+Map<String, CategoryIconOption>? _cachedMaterialById;
+Map<String, List<CategoryIconOption>>? _cachedMaterialByGroup;
+List<String>? _cachedMaterialGroups;
 
-void _ensureCatalogInitialized() {
-  if (_cachedCatalog != null) return;
-  final List<CategoryIconOption> catalog = _buildCatalog();
+void _ensureMaterialCatalogInitialized() {
+  if (_cachedMaterialCatalog != null) return;
+  final List<CategoryIconOption> catalog = _buildMaterialCatalog();
   final Map<String, CategoryIconOption> byId = <String, CategoryIconOption>{};
   final Map<String, List<CategoryIconOption>> byGroup =
       <String, List<CategoryIconOption>>{};
@@ -229,9 +406,9 @@ void _ensureCatalogInitialized() {
     sortedGroupNames.add('Others');
   }
 
-  _cachedCatalog = catalog;
-  _cachedById = Map<String, CategoryIconOption>.unmodifiable(byId);
-  _cachedByGroup = Map<String, List<CategoryIconOption>>.unmodifiable(<
+  _cachedMaterialCatalog = catalog;
+  _cachedMaterialById = Map<String, CategoryIconOption>.unmodifiable(byId);
+  _cachedMaterialByGroup = Map<String, List<CategoryIconOption>>.unmodifiable(<
     String,
     List<CategoryIconOption>
   >{
@@ -239,42 +416,150 @@ void _ensureCatalogInitialized() {
     for (final String group in sortedGroupNames)
       group: List<CategoryIconOption>.unmodifiable(byGroup[group]!),
   });
-  _cachedGroups = List<String>.unmodifiable(<String>[
+  _cachedMaterialGroups = List<String>.unmodifiable(<String>[
     kAllIconsGroup,
     ...sortedGroupNames,
   ]);
 }
 
+List<CategoryIconOption>? _cachedRetroCatalog;
+Map<String, CategoryIconOption>? _cachedRetroById;
+Map<String, List<CategoryIconOption>>? _cachedRetroByGroup;
+List<String>? _cachedRetroGroups;
+
+void _ensureRetroCatalogInitialized() {
+  if (_cachedRetroCatalog != null) return;
+  final List<CategoryIconOption> catalog = <CategoryIconOption>[];
+  final Map<String, CategoryIconOption> byId = <String, CategoryIconOption>{};
+  final Map<String, List<CategoryIconOption>> byGroup =
+      <String, List<CategoryIconOption>>{};
+
+  for (final RetroActiveIconEntry entry in kRetroActiveIconEntries) {
+    final StringBuffer corpus = StringBuffer()
+      ..write(entry.label.toLowerCase())
+      ..write(' ')
+      ..write(entry.id.toLowerCase())
+      ..write(' ')
+      ..write(entry.group.toLowerCase());
+    for (final String kw in entry.keywords) {
+      corpus
+        ..write(' ')
+        ..write(kw.toLowerCase());
+    }
+    final CategoryIconOption option = CategoryIconOption(
+      id: entry.id,
+      label: entry.label,
+      assetPath: entry.assetPath,
+      group: entry.group,
+      library: AppIconLibrary.retroActive,
+      keywords: entry.keywords,
+      searchCorpus: corpus.toString(),
+    );
+    catalog.add(option);
+    byId[option.id] = option;
+    byGroup
+        .putIfAbsent(option.group, () => <CategoryIconOption>[])
+        .add(option);
+  }
+
+  final List<String> orderedGroups = <String>[
+    for (final String g in kRetroActiveCategoryOrder)
+      if (byGroup.containsKey(g)) g,
+    for (final String g in byGroup.keys)
+      if (!kRetroActiveCategoryOrder.contains(g)) g,
+  ];
+
+  _cachedRetroCatalog = List<CategoryIconOption>.unmodifiable(catalog);
+  _cachedRetroById = Map<String, CategoryIconOption>.unmodifiable(byId);
+  _cachedRetroByGroup = Map<String, List<CategoryIconOption>>.unmodifiable(<
+    String,
+    List<CategoryIconOption>
+  >{
+    kAllIconsGroup: _cachedRetroCatalog!,
+    for (final String g in orderedGroups)
+      g: List<CategoryIconOption>.unmodifiable(byGroup[g]!),
+  });
+  _cachedRetroGroups = List<String>.unmodifiable(<String>[
+    kAllIconsGroup,
+    ...orderedGroups,
+  ]);
+}
+
 /// Complete built-in library of Google Material Symbols (rounded fill) icons.
 List<CategoryIconOption> get kCategoryIconOptions {
-  _ensureCatalogInitialized();
-  return _cachedCatalog!;
+  _ensureMaterialCatalogInitialized();
+  return _cachedMaterialCatalog!;
 }
 
-/// Ordered tab labels for the icon picker, starting with [kAllIconsGroup]
-/// followed by the official Google Material Symbols categories (`Others` last).
+/// Ordered tab labels for Material Symbols in the icon picker (`All` first).
 List<String> get kCategoryIconGroups {
-  _ensureCatalogInitialized();
-  return _cachedGroups!;
+  _ensureMaterialCatalogInitialized();
+  return _cachedMaterialGroups!;
 }
 
-/// Looks up the [CategoryIconOption] for [iconId], or null when unset/unknown.
+/// Complete built-in library of RetroActive SVG icons.
+List<CategoryIconOption> get kRetroActiveIconOptions {
+  _ensureRetroCatalogInitialized();
+  return _cachedRetroCatalog!;
+}
+
+/// Ordered tab labels for RetroActive in the icon picker (`All` first).
+List<String> get kRetroActiveIconGroups {
+  _ensureRetroCatalogInitialized();
+  return _cachedRetroGroups!;
+}
+
+/// Looks up a RetroActive [CategoryIconOption] by [iconId], or null.
+CategoryIconOption? retroActiveIconOptionFor(String? iconId) {
+  if (iconId == null || !iconId.startsWith(kRetroActiveIconPrefix)) {
+    return null;
+  }
+  _ensureRetroCatalogInitialized();
+  return _cachedRetroById![iconId];
+}
+
+/// Looks up the [CategoryIconOption] for any supported [iconId] (Material
+/// Symbols with or without `@#RRGGBB`, or `retroactive:<slug>`), or null.
 CategoryIconOption? categoryIconOptionFor(String? iconId) {
-  if (iconId == null || iconId.isEmpty) return null;
-  if (!kMaterialSymbolsRoundedIcons.containsKey(iconId)) return null;
-  _ensureCatalogInitialized();
-  return _cachedById![iconId];
+  final ParsedAppIconId? parsed = parseAppIconId(iconId);
+  if (parsed == null) return null;
+  if (parsed.isRetroActive) {
+    return retroActiveIconOptionFor(parsed.baseId);
+  }
+  if (!kMaterialSymbolsRoundedIcons.containsKey(parsed.baseId)) return null;
+  _ensureMaterialCatalogInitialized();
+  return _cachedMaterialById![parsed.baseId];
+}
+
+/// Whether [iconId] resolves to a valid icon in either Material Symbols or
+/// RetroActive.
+bool hasValidAppIcon(String? iconId) {
+  final ParsedAppIconId? parsed = parseAppIconId(iconId);
+  if (parsed == null) return false;
+  if (parsed.isRetroActive) {
+    return retroActiveIconOptionFor(parsed.baseId) != null;
+  }
+  return kMaterialSymbolsRoundedIcons.containsKey(parsed.baseId);
+}
+
+/// Returns the optional custom tint [Color] encoded in [iconId] for Material
+/// Symbols, or null for default auto tinting / RetroActive icons.
+Color? categoryIconCustomColorFor(String? iconId) {
+  final ParsedAppIconId? parsed = parseAppIconId(iconId);
+  if (parsed == null || !parsed.isMaterialSymbol) return null;
+  return parsed.customColor;
 }
 
 /// Looks up the rounded Material Symbol [IconData] for [iconId], or null when
-/// unset/unknown. O(1) without materializing the full picker metadata catalog.
+/// unset, unknown, or when [iconId] is a RetroActive SVG.
 IconData? categoryIconDataFor(String? iconId) {
-  if (iconId == null || iconId.isEmpty) return null;
-  return kMaterialSymbolsRoundedIcons[iconId];
+  final ParsedAppIconId? parsed = parseAppIconId(iconId);
+  if (parsed == null || !parsed.isMaterialSymbol) return null;
+  return kMaterialSymbolsRoundedIcons[parsed.baseId];
 }
 
 /// Looks up the rounded Material Symbol [IconData] for a folder's [iconId],
-/// falling back to [kDefaultFolderIcon] when unset or unknown.
+/// falling back to [kDefaultFolderIcon] when unset, unknown, or RetroActive.
 IconData folderIconDataFor(String? iconId) =>
     categoryIconDataFor(iconId) ?? kDefaultFolderIcon;
 
@@ -283,9 +568,24 @@ List<CategoryIconOption> searchCategoryIcons(
   String query, {
   String group = kAllIconsGroup,
 }) {
-  _ensureCatalogInitialized();
+  _ensureMaterialCatalogInitialized();
   final List<CategoryIconOption> source =
-      _cachedByGroup![group] ?? const <CategoryIconOption>[];
+      _cachedMaterialByGroup![group] ?? const <CategoryIconOption>[];
+  final String normalized = query.trim().toLowerCase();
+  if (normalized.isEmpty) return source;
+  return source
+      .where((CategoryIconOption option) => option.matchesQuery(normalized))
+      .toList(growable: false);
+}
+
+/// Filters [kRetroActiveIconOptions] (or a specific [group] tab) by [query].
+List<CategoryIconOption> searchRetroActiveIcons(
+  String query, {
+  String group = kAllIconsGroup,
+}) {
+  _ensureRetroCatalogInitialized();
+  final List<CategoryIconOption> source =
+      _cachedRetroByGroup![group] ?? const <CategoryIconOption>[];
   final String normalized = query.trim().toLowerCase();
   if (normalized.isEmpty) return source;
   return source

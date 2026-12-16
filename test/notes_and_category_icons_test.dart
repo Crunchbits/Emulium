@@ -28,7 +28,7 @@ void main() {
           isTrue,
           reason: 'Duplicate category icon id: ${option.id}',
         );
-        expect(option.icon.fontFamily, 'MaterialSymbolsRounded');
+        expect(option.icon?.fontFamily, 'MaterialSymbolsRounded');
         expect(categoryIconDataFor(option.id), option.icon);
       }
       expect(categoryIconDataFor(null), isNull);

@@ -19,6 +19,7 @@ class FolderTabEntry {
     required this.id,
     required this.label,
     required this.icon,
+    this.iconId,
     this.useMaterialSymbol = true,
     this.updateCount = 0,
   });
@@ -29,6 +30,11 @@ class FolderTabEntry {
 
   final String label;
   final IconData icon;
+
+  /// Optional persisted icon ID (Material Symbol with optional `@#RRGGBB` tint,
+  /// or `retroactive:<slug>` full-color SVG). Takes precedence over [icon] when
+  /// valid.
+  final String? iconId;
 
   /// When true, renders [icon] with [CategorySymbolIcon] (Material Symbols
   /// rounded fill); otherwise renders a standard [Icon].
@@ -201,9 +207,16 @@ class _AppsFolderTabBarState extends State<AppsFolderTabBar> {
     required double size,
     required Color color,
   }) {
-    final Widget rawIcon = entry.useMaterialSymbol
-        ? CategorySymbolIcon(icon: entry.icon, size: size, color: color)
-        : Icon(entry.icon, size: size, color: color);
+    final Widget rawIcon = hasValidAppIcon(entry.iconId)
+        ? AppCategoryIcon(
+            iconId: entry.iconId,
+            fallbackIcon: entry.icon,
+            size: size,
+            color: color,
+          )
+        : (entry.useMaterialSymbol
+              ? CategorySymbolIcon(icon: entry.icon, size: size, color: color)
+              : Icon(entry.icon, size: size, color: color));
     if (entry.updateCount <= 0) return rawIcon;
     return Badge(label: Text(entry.updateCount.toString()), child: rawIcon);
   }
