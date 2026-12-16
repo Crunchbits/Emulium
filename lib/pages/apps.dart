@@ -1728,6 +1728,7 @@ class _AppListItem extends StatelessWidget {
         onFocusChange: (bool focused) {
           if (focused) {
             ControllerNavigation.focusedAppListingKey = appId;
+            ControllerNavigation.lastFocusedAppListingKey = appId;
           } else if (ControllerNavigation.focusedAppListingKey == appId) {
             ControllerNavigation.focusedAppListingKey = null;
           }
@@ -3679,6 +3680,58 @@ class AppsPageState extends State<AppsPage> {
 
   final GlobalKey _appsListPaneKey = GlobalKey();
   final GlobalKey _detailsPaneKey = GlobalKey();
+  late final SplitPaneFocusController _splitFocus = SplitPaneFocusController(
+    leftPaneKey: _appsListPaneKey,
+    rightPaneKey: _detailsPaneKey,
+    leftDefaultPredicate: (FocusNode node) =>
+        node.context?.findAncestorWidgetOfExactType<_AppListItem>() != null,
+  );
+
+  /// Focuses the last focused element in the left Apps list pane (in split
+  /// pane) or the last focused/opened app entry by listing key (in portrait),
+  /// falling back to the first app entry in the list.
+  bool focusLastFocusedOrFirstAppEntry({bool preferAppEntry = false}) {
+    if (!mounted) return false;
+    final BuildContext? listCtx = _appsListPaneKey.currentContext;
+    if (listCtx == null || !listCtx.mounted) return false;
+
+    bool tryFocusLastAppByKey() {
+      final String? lastAppKey = ControllerNavigation.lastFocusedAppListingKey;
+      if (lastAppKey == null) return false;
+      return ControllerNavigation.focusFirstInContext(
+        listCtx,
+        predicate: (FocusNode node) =>
+            node.context
+                ?.findAncestorWidgetOfExactType<_AppListItem>()
+                ?.appId ==
+            lastAppKey,
+      );
+    }
+
+    if (preferAppEntry && tryFocusLastAppByKey()) {
+      return true;
+    }
+
+    final FocusNode? remembered = _splitFocus.lastLeftFocusNode;
+    if (ControllerNavigation.isValidVisibleFocusNode(remembered) &&
+        ControllerNavigation.isContextDescendantOf(
+          remembered!.context,
+          listCtx,
+        )) {
+      if (!preferAppEntry ||
+          remembered.context?.findAncestorWidgetOfExactType<_AppListItem>() !=
+              null) {
+        remembered.requestFocus();
+        return true;
+      }
+    }
+
+    if (!preferAppEntry && tryFocusLastAppByKey()) {
+      return true;
+    }
+
+    return focusFirstAppEntry();
+  }
 
   /// Moves focus to the first visible app entry in the active Apps list
   /// (scrolling to the top first if needed so the top entry is mounted),
@@ -3750,7 +3803,7 @@ class AppsPageState extends State<AppsPage> {
     if (ControllerNavigation.isFocusInsideContext(
       _detailsPaneKey.currentContext,
     )) {
-      focusFirstAppEntry();
+      focusLastFocusedOrFirstAppEntry();
       return true;
     }
     if (_searchExpanded) {
@@ -4380,11 +4433,13 @@ class AppsPageState extends State<AppsPage> {
     sp.prefs?.setStringList('collapsedGroups', current.toList());
   }
 
-  bool _handleFocusFirstAppEntryRequest() => focusFirstAppEntry();
+  bool _handleFocusFirstAppEntryRequest() =>
+      focusLastFocusedOrFirstAppEntry(preferAppEntry: true);
 
   @override
   void initState() {
     super.initState();
+    _splitFocus.attach();
     ControllerNavigation.pushFocusFirstAppEntryHandler(
       _handleFocusFirstAppEntryRequest,
     );
@@ -4416,6 +4471,7 @@ class AppsPageState extends State<AppsPage> {
 
   @override
   void dispose() {
+    _splitFocus.detach();
     ControllerNavigation.popFocusFirstAppEntryHandler(
       _handleFocusFirstAppEntryRequest,
     );
@@ -4443,8 +4499,11 @@ class AppsPageState extends State<AppsPage> {
       settingsProvider,
     );
 
-    return TextField(
-      controller: _searchController,
+    return TvTextFieldFocus(
+      textFocusNode: focusNode,
+      borderRadius: 24,
+      child: TextField(
+        controller: _searchController,
       focusNode: focusNode,
       autofocus: true,
       // Any tap outside the field drops focus (the default on touch platforms
@@ -4518,6 +4577,7 @@ class AppsPageState extends State<AppsPage> {
               ),
             ),
           ),
+      ),
     );
   }
 
@@ -6201,10 +6261,15 @@ class AppsPageState extends State<AppsPage> {
       // view) still uses the standard Navigator.push - that's a secondary
       // path and doesn't benefit from container transform.
       final Widget swipeItem = isLargeScreen
-          ? buildRowWith(() => setState(() => selectedAppId = listingKey))
+          ? buildRowWith(() {
+              ControllerNavigation.lastFocusedAppListingKey = listingKey;
+              setState(() => selectedAppId = listingKey);
+              _splitFocus.onRightPaneViewChanged();
+            })
           : settingsProvider.reduceVisualEffects
-          ? buildRowWith(
-              () => Navigator.push(
+          ? buildRowWith(() {
+              ControllerNavigation.lastFocusedAppListingKey = listingKey;
+              Navigator.push(
                 context,
                 heroFriendlyAppPageRoute(
                   (_) => AppPage(
@@ -6212,8 +6277,8 @@ class AppsPageState extends State<AppsPage> {
                     appsListHeroFolderId: widget.folderId,
                   ),
                 ),
-              ),
-            )
+              );
+            })
           : AppDetailsContainer(
               key: ValueKey('open-$listingKey'),
               closedShape: itemRadius != null
@@ -8222,7 +8287,9 @@ class AppsPageState extends State<AppsPage> {
                                         minThumbLength: 0,
                                       ),
                                     ),
-                                    child: listScaffold,
+                                    child: _splitFocus.wrapLeftPane(
+                                      child: listScaffold,
+                                    ),
                                   ),
                                 ),
                                 VerticalDivider(
@@ -8702,28 +8769,30 @@ class AppsPageState extends State<AppsPage> {
                                     ],
                                   ),
                                 )
-                              : KeyedSubtree(
-                                  key: _detailsPaneKey,
-                                  child: Navigator(
-                                    key: _getDetailsNavKey(
-                                      effectiveSelectedAppId,
+                              : _splitFocus.wrapRightPane(
+                                  child: KeyedSubtree(
+                                    key: _detailsPaneKey,
+                                    child: Navigator(
+                                      key: _getDetailsNavKey(
+                                        effectiveSelectedAppId,
+                                      ),
+                                      onGenerateRoute: (RouteSettings settings) {
+                                        final bool openEdit =
+                                            _openSelectedInEditMode;
+                                        if (_openSelectedInEditMode) {
+                                          _openSelectedInEditMode = false;
+                                        }
+                                        return MaterialPageRoute(
+                                          builder: (context) => AppPage(
+                                            appId: effectiveSelectedAppId!,
+                                            isEmbedded: true,
+                                            openInEditMode: openEdit,
+                                            onEmbeddedBack: () =>
+                                                focusLastFocusedOrFirstAppEntry(),
+                                          ),
+                                        );
+                                      },
                                     ),
-                                    onGenerateRoute: (RouteSettings settings) {
-                                      final bool openEdit =
-                                          _openSelectedInEditMode;
-                                      if (_openSelectedInEditMode) {
-                                        _openSelectedInEditMode = false;
-                                      }
-                                      return MaterialPageRoute(
-                                        builder: (context) => AppPage(
-                                          appId: effectiveSelectedAppId!,
-                                          isEmbedded: true,
-                                          openInEditMode: openEdit,
-                                          onEmbeddedBack: () =>
-                                              focusFirstAppEntry(),
-                                        ),
-                                      );
-                                    },
                                   ),
                                 )),
                                 ),
@@ -8865,10 +8934,12 @@ class AppsPageState extends State<AppsPage> {
         !context.read<SettingsProvider>().isTV &&
         !context.read<SettingsProvider>().alwaysUsePhoneLayout;
 
+    ControllerNavigation.lastFocusedAppListingKey = app.listingKey;
     if (isLargeScreen) {
       setState(() {
         selectedAppId = app.listingKey;
       });
+      _splitFocus.onRightPaneViewChanged();
       if (autoScroll) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           scrollToApp(appId);

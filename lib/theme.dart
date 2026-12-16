@@ -18,14 +18,44 @@ ThemeData buildObtainiumTheme(ColorScheme colorScheme, String? fontFamily) {
     borderRadius: BorderRadius.circular(AppRadii.medium),
   );
 
-  const pillButtonStyle = ButtonStyle(
-    shape: WidgetStatePropertyAll(buttonShape),
-    minimumSize: WidgetStatePropertyAll(Size(0, 48)),
+  final ButtonStyle pillButtonStyle = ButtonStyle(
+    shape: const WidgetStatePropertyAll(buttonShape),
+    minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
+    overlayColor: WidgetStateProperty.resolveWith<Color?>((states) {
+      if (states.contains(WidgetState.focused)) {
+        return colorScheme.primary.withValues(alpha: 0.18);
+      }
+      return null;
+    }),
+    side: WidgetStateProperty.resolveWith<BorderSide?>((states) {
+      if (states.contains(WidgetState.focused)) {
+        return BorderSide(color: colorScheme.primary, width: 2.5);
+      }
+      return null;
+    }),
+  );
+
+  final ButtonStyle outlinedPillButtonStyle = ButtonStyle(
+    shape: const WidgetStatePropertyAll(buttonShape),
+    minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
+    overlayColor: WidgetStateProperty.resolveWith<Color?>((states) {
+      if (states.contains(WidgetState.focused)) {
+        return colorScheme.primary.withValues(alpha: 0.18);
+      }
+      return null;
+    }),
+    side: WidgetStateProperty.resolveWith<BorderSide?>((states) {
+      if (states.contains(WidgetState.focused)) {
+        return BorderSide(color: colorScheme.primary, width: 2.5);
+      }
+      return BorderSide(color: colorScheme.outline);
+    }),
   );
 
   return ThemeData(
     useMaterial3: true,
     colorScheme: colorScheme,
+    focusColor: colorScheme.primary.withValues(alpha: 0.22),
     fontFamily: fontFamily,
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: <TargetPlatform, PageTransitionsBuilder>{
@@ -66,12 +96,46 @@ ThemeData buildObtainiumTheme(ColorScheme colorScheme, String? fontFamily) {
     searchBarTheme: const SearchBarThemeData(
       elevation: WidgetStatePropertyAll(0),
     ),
-    filledButtonTheme: const FilledButtonThemeData(style: pillButtonStyle),
-    elevatedButtonTheme: const ElevatedButtonThemeData(style: pillButtonStyle),
-    outlinedButtonTheme: const OutlinedButtonThemeData(style: pillButtonStyle),
+    filledButtonTheme: FilledButtonThemeData(style: pillButtonStyle),
+    elevatedButtonTheme: ElevatedButtonThemeData(style: pillButtonStyle),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: outlinedPillButtonStyle,
+    ),
     // Matches upstream (03bef37f). main.dart merges appTextButtonTheme over
     // it, and that style's non-null fields win.
-    textButtonTheme: const TextButtonThemeData(style: pillButtonStyle),
+    textButtonTheme: TextButtonThemeData(style: pillButtonStyle),
+    iconButtonTheme: IconButtonThemeData(
+      style: ButtonStyle(
+        overlayColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          if (states.contains(WidgetState.focused)) {
+            return colorScheme.primary.withValues(alpha: 0.20);
+          }
+          return null;
+        }),
+        side: WidgetStateProperty.resolveWith<BorderSide?>((states) {
+          if (states.contains(WidgetState.focused)) {
+            return BorderSide(color: colorScheme.primary, width: 2.2);
+          }
+          return null;
+        }),
+      ),
+    ),
+    menuButtonTheme: MenuButtonThemeData(
+      style: ButtonStyle(
+        overlayColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          if (states.contains(WidgetState.focused)) {
+            return colorScheme.primary.withValues(alpha: 0.22);
+          }
+          return null;
+        }),
+        side: WidgetStateProperty.resolveWith<BorderSide?>((states) {
+          if (states.contains(WidgetState.focused)) {
+            return BorderSide(color: colorScheme.primary, width: 2.2);
+          }
+          return null;
+        }),
+      ),
+    ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
       shape: RoundedSuperellipseBorder(
         borderRadius: BorderRadius.circular(AppRadii.fab),

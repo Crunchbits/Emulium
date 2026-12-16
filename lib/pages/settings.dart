@@ -50,6 +50,7 @@ import 'package:obtainium/theme/app_dialog_theme.dart';
 import 'package:obtainium/theme/app_form_field_styles.dart';
 import 'package:obtainium/theme/app_theme_accent.dart';
 import 'package:obtainium/theme/m3e_expressive_list.dart';
+import 'package:obtainium/utils/controller_navigation.dart';
 import 'package:obtainium/widgets/app_toast.dart';
 import 'package:obtainium/services/pick_file.dart';
 import 'package:obtainium/pages/page_route_slide_up.dart';
@@ -122,6 +123,50 @@ class SettingsPageState extends State<SettingsPage> {
       ValueNotifier<Map<String, bool>>(<String, bool>{});
 
   String? _selectedCategory;
+  final GlobalKey _settingsLeftPaneKey = GlobalKey();
+  final GlobalKey _settingsRightPaneKey = GlobalKey();
+  late final SplitPaneFocusController _splitFocus = SplitPaneFocusController(
+    leftPaneKey: _settingsLeftPaneKey,
+    rightPaneKey: _settingsRightPaneKey,
+  );
+  ControllerScopeCallbacks? _controllerScope;
+
+  @override
+  void initState() {
+    super.initState();
+    _splitFocus.attach();
+    _controllerScope = ControllerScopeCallbacks(
+      onBack: () {
+        if (!mounted) return false;
+        if (_splitFocus.isFocusInRightPane) {
+          return _splitFocus.focusLastLeftOrTop();
+        }
+        return false;
+      },
+    );
+    ControllerNavigation.pushScope(_controllerScope!);
+  }
+
+  @override
+  void dispose() {
+    if (_controllerScope != null) {
+      ControllerNavigation.popScope(_controllerScope!);
+      _controllerScope = null;
+    }
+    _splitFocus.detach();
+    super.dispose();
+  }
+
+  /// Called by [HomePageState] when Android Back is pressed while the Settings
+  /// tab is active. In split-pane mode, returns focus from the right pane to
+  /// the last focused category on the left pane.
+  bool handleBack() {
+    if (!mounted) return false;
+    if (_splitFocus.isFocusInRightPane) {
+      return _splitFocus.focusLastLeftOrTop();
+    }
+    return false;
+  }
 
   // ── Scaffold-level subscriptions ────────────────────────────────────
   // We deliberately avoid `context.watch<SettingsProvider>()`: that would
@@ -577,63 +622,67 @@ class SettingsPageState extends State<SettingsPage> {
             color: containerColor,
             borderRadius: BorderRadius.circular(categoryTileRadius),
           ),
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              onTap: () async {
-                if (await confirmDiscardUnsavedChanges()) {
-                  setState(() {
-                    _selectedCategory = key;
-                  });
-                }
-              },
-              borderRadius: BorderRadius.circular(categoryTileRadius),
-              child: SizedBox(
-                height: SettingsProvider.collapsedHeaderHeight,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: iconBoxColor,
-                          shape: BoxShape.circle,
+          child: TvFocusRing(
+            borderRadius: BorderRadius.circular(categoryTileRadius),
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: () async {
+                  if (await confirmDiscardUnsavedChanges()) {
+                    setState(() {
+                      _selectedCategory = key;
+                    });
+                    _splitFocus.onRightPaneViewChanged();
+                  }
+                },
+                borderRadius: BorderRadius.circular(categoryTileRadius),
+                child: SizedBox(
+                  height: SettingsProvider.collapsedHeaderHeight,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: iconBoxColor,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(icon, color: iconColor, size: 18),
                         ),
-                        child: Icon(icon, color: iconColor, size: 18),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          title,
-                          style: TextStyle(
-                            fontFamily: Theme.of(context)
-                                .textTheme
-                                .bodyLarge
-                                ?.fontFamily,
-                            fontWeight: selected
-                                ? FontWeight.w600
-                                : FontWeight.w500,
-                            color: contentColor,
-                            fontSize: 14,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            title,
+                            style: TextStyle(
+                              fontFamily: Theme.of(context)
+                                  .textTheme
+                                  .bodyLarge
+                                  ?.fontFamily,
+                              fontWeight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: contentColor,
+                              fontSize: 14,
+                            ),
                           ),
                         ),
-                      ),
-                      Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: cs.surfaceContainerHighest,
-                          shape: BoxShape.circle,
+                        Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: cs.surfaceContainerHighest,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.chevron_right_rounded,
+                            color: chevronColor,
+                            size: 20,
+                          ),
                         ),
-                        child: Icon(
-                          Icons.chevron_right_rounded,
-                          color: chevronColor,
-                          size: 20,
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -683,73 +732,84 @@ class SettingsPageState extends State<SettingsPage> {
               children: [
                 Expanded(
                   flex: 3,
-                  child: Theme(
-                    data: Theme.of(context).copyWith(
-                      scrollbarTheme: const ScrollbarThemeData(
-                        thumbColor: WidgetStatePropertyAll(Colors.transparent),
-                        trackColor: WidgetStatePropertyAll(Colors.transparent),
-                        trackBorderColor: WidgetStatePropertyAll(
-                          Colors.transparent,
-                        ),
-                        minThumbLength: 0,
-                      ),
-                    ),
-                    child: Scaffold(
-                      // Keep IME animation from relaying out the entire settings
-                      // master pane and re-rasterizing its blurred app bar every
-                      // frame. The keyboard overlays the scroll view instead.
-                      resizeToAvoidBottomInset: false,
-                      backgroundColor: sp.useGradientBackground
-                          ? Colors.transparent
-                          : cs.surface,
-                      body: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          if (sp.useGradientBackground)
-                            Positioned.fill(
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: cs.schemePageBackgroundGradient,
-                                ),
-                              ),
+                  child: _splitFocus.wrapLeftPane(
+                    child: KeyedSubtree(
+                      key: _settingsLeftPaneKey,
+                      child: Theme(
+                        data: Theme.of(context).copyWith(
+                          scrollbarTheme: const ScrollbarThemeData(
+                            thumbColor: WidgetStatePropertyAll(
+                              Colors.transparent,
                             ),
-                          ScrollConfiguration(
-                            behavior: const _NoScrollbarBehavior(),
-                            child: CustomScrollView(
-                              key: const PageStorageKey<String>(
-                                'settings-master-scroll',
-                              ),
-                              slivers: [
-                                CustomAppBar(
-                                  title: tr('settings'),
-                                  matchGradientBackground:
-                                      sp.useGradientBackground,
-                                  progressiveBlurOverlayColor: isLargeScreen
-                                      ? cs.surface.withValues(alpha: 0.72)
-                                      : null,
-                                ),
-                                SliverPadding(
-                                  padding: const EdgeInsets.all(16),
-                                  sliver: SliverList(
-                                    delegate: SliverChildBuilderDelegate(
-                                      (context, index) => buildCategoryTile(
-                                        categoriesList[index],
-                                      ),
-                                      childCount: categoriesList.length,
+                            trackColor: WidgetStatePropertyAll(
+                              Colors.transparent,
+                            ),
+                            trackBorderColor: WidgetStatePropertyAll(
+                              Colors.transparent,
+                            ),
+                            minThumbLength: 0,
+                          ),
+                        ),
+                        child: Scaffold(
+                          // Keep IME animation from relaying out the entire settings
+                          // master pane and re-rasterizing its blurred app bar every
+                          // frame. The keyboard overlays the scroll view instead.
+                          resizeToAvoidBottomInset: false,
+                          backgroundColor: sp.useGradientBackground
+                              ? Colors.transparent
+                              : cs.surface,
+                          body: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              if (sp.useGradientBackground)
+                                Positioned.fill(
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      gradient: cs.schemePageBackgroundGradient,
                                     ),
                                   ),
                                 ),
-                                SliverToBoxAdapter(
-                                  child: SizedBox(
-                                    height:
-                                        MediaQuery.paddingOf(context).bottom +
-                                        24.0,
+                              ScrollConfiguration(
+                                behavior: const _NoScrollbarBehavior(),
+                                child: CustomScrollView(
+                                  key: const PageStorageKey<String>(
+                                    'settings-master-scroll',
                                   ),
+                                  slivers: [
+                                    CustomAppBar(
+                                      title: tr('settings'),
+                                      matchGradientBackground:
+                                          sp.useGradientBackground,
+                                      progressiveBlurOverlayColor: isLargeScreen
+                                          ? cs.surface.withValues(alpha: 0.72)
+                                          : null,
+                                    ),
+                                    SliverPadding(
+                                      padding: const EdgeInsets.all(16),
+                                      sliver: SliverList(
+                                        delegate: SliverChildBuilderDelegate(
+                                          (context, index) => buildCategoryTile(
+                                            categoriesList[index],
+                                          ),
+                                          childCount: categoriesList.length,
+                                        ),
+                                      ),
+                                    ),
+                                    SliverToBoxAdapter(
+                                      child: SizedBox(
+                                        height:
+                                            MediaQuery.paddingOf(
+                                              context,
+                                            ).bottom +
+                                            24.0,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -761,53 +821,58 @@ class SettingsPageState extends State<SettingsPage> {
                 ),
                 Expanded(
                   flex: 4,
-                  child: Scaffold(
-                    // The detail pane contains text fields but does not need its
-                    // full widget tree resized on every keyboard animation frame.
-                    resizeToAvoidBottomInset: false,
-                    backgroundColor: sp.useGradientBackground
-                        ? Colors.transparent
-                        : cs.surface,
-                    body: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (sp.useGradientBackground)
-                          Positioned.fill(
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: cs.schemePageBackgroundGradient,
-                              ),
-                            ),
-                          ),
-                        CustomScrollView(
-                          key: ValueKey(
-                            'settings-detail-${selectedCategoryObj.key}',
-                          ),
-                          slivers: [
-                            // No top app bar in the detail pane: it carried no
-                            // title, so it only added a blank frosted strip. The
-                            // status-bar inset is preserved with SliverSafeArea so
-                            // the content doesn't slide under the system bar.
-                            SliverSafeArea(
-                              top: true,
-                              bottom: false,
-                              sliver: SliverPadding(
-                                padding: const EdgeInsets.all(16),
-                                sliver: SliverToBoxAdapter(
-                                  child: selectedCategoryObj.widget,
+                  child: _splitFocus.wrapRightPane(
+                    child: KeyedSubtree(
+                      key: _settingsRightPaneKey,
+                      child: Scaffold(
+                        // The detail pane contains text fields but does not need its
+                        // full widget tree resized on every keyboard animation frame.
+                        resizeToAvoidBottomInset: false,
+                        backgroundColor: sp.useGradientBackground
+                            ? Colors.transparent
+                            : cs.surface,
+                        body: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (sp.useGradientBackground)
+                              Positioned.fill(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: cs.schemePageBackgroundGradient,
+                                  ),
                                 ),
                               ),
-                            ),
-                            SliverToBoxAdapter(
-                              child: SizedBox(
-                                height:
-                                    MediaQuery.paddingOf(context).bottom +
-                                    (!isLargeScreen ? 88.0 : 24.0),
+                            CustomScrollView(
+                              key: ValueKey(
+                                'settings-detail-${selectedCategoryObj.key}',
                               ),
+                              slivers: [
+                                // No top app bar in the detail pane: it carried no
+                                // title, so it only added a blank frosted strip. The
+                                // status-bar inset is preserved with SliverSafeArea so
+                                // the content doesn't slide under the system bar.
+                                SliverSafeArea(
+                                  top: true,
+                                  bottom: false,
+                                  sliver: SliverPadding(
+                                    padding: const EdgeInsets.all(16),
+                                    sliver: SliverToBoxAdapter(
+                                      child: selectedCategoryObj.widget,
+                                    ),
+                                  ),
+                                ),
+                                SliverToBoxAdapter(
+                                  child: SizedBox(
+                                    height:
+                                        MediaQuery.paddingOf(context).bottom +
+                                        (!isLargeScreen ? 88.0 : 24.0),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),

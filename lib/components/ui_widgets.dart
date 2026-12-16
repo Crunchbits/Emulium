@@ -475,7 +475,10 @@ class TvPopupFocusObserver extends NavigatorObserver {
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (route is! PopupRoute || !isTV()) return;
+    if (route is! PopupRoute ||
+        (!isTV() && !ControllerNavigation.focusHighlightActive.value)) {
+      return;
+    }
     // After the first frame builds the route, and one microtask later: the
     // focus manager applies a pending autofocus in a microtask queued during
     // that frame, which then runs first.

@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:obtainium/components/app_bottom_sheet.dart';
+import 'package:obtainium/components/generated_form_renderer.dart'
+    show TvTextFieldFocus;
 import 'package:obtainium/components/icon_color_picker_dialog.dart';
 import 'package:obtainium/components/ui_widgets.dart' show TvFocusRing;
 import 'package:obtainium/providers/settings_provider.dart';
@@ -712,28 +714,32 @@ class _CategoryIconPickerSheetState extends State<_CategoryIconPickerSheet>
             },
           ),
           const SizedBox(height: 10),
-          TextField(
-            controller: _searchController,
-            focusNode: _searchFocusNode,
-            decoration:
-                appPageOutlinedInputDecoration(
-                  context,
-                  labelText: null,
-                  hintText: tr('searchIcons'),
-                  isDense: true,
-                ).copyWith(
-                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                  suffixIcon: _query.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(Icons.close_rounded, size: 18),
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() => _query = '');
-                          },
-                        )
-                      : null,
-                ),
-            onChanged: (String value) => setState(() => _query = value),
+          TvTextFieldFocus(
+            textFocusNode: _searchFocusNode,
+            borderRadius: 12,
+            child: TextField(
+              controller: _searchController,
+              focusNode: _searchFocusNode,
+              decoration:
+                  appPageOutlinedInputDecoration(
+                    context,
+                    labelText: null,
+                    hintText: tr('searchIcons'),
+                    isDense: true,
+                  ).copyWith(
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    suffixIcon: _query.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _query = '');
+                            },
+                          )
+                        : null,
+                  ),
+              onChanged: (String value) => setState(() => _query = value),
+            ),
           ),
           if (isMaterial) ...[
             const SizedBox(height: 8),

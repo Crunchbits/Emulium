@@ -19,8 +19,11 @@ import 'package:obtainium/components/app_page_section_title.dart';
 import 'package:obtainium/components/app_smooth_surface.dart';
 import 'package:obtainium/components/category_action_chip.dart';
 import 'package:obtainium/components/category_icon_picker.dart';
+import 'package:obtainium/components/generated_form_renderer.dart'
+    show TvTextFieldFocus;
 import 'package:obtainium/components/ui_widgets.dart'
     show ExplainedWhenOff, TvFocusRing;
+import 'package:obtainium/services/source_description_service.dart';
 import 'package:obtainium/pages/additional_options_page.dart';
 import 'package:obtainium/pages/page_route_slide_up.dart';
 import 'package:obtainium/theme/app_dialog_theme.dart';
@@ -2000,43 +2003,55 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _materialAppPageSectionCard(ctx, tr('nameAndLinks'), [
-          TextField(
-            controller: _nameController,
-            decoration: appPageOutlinedInputDecoration(
-              ctx,
-              labelText: tr('appName'),
-              isDense: true,
-            ),
-            textCapitalization: TextCapitalization.words,
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _authorController,
-            decoration: appPageOutlinedInputDecoration(
-              ctx,
-              labelText: tr('author'),
-              isDense: true,
-            ),
-            textCapitalization: TextCapitalization.words,
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _packageController,
-            decoration: appPageOutlinedInputDecoration(
-              ctx,
-              labelText: tr('package'),
-              isDense: true,
+          TvTextFieldFocus(
+            borderRadius: 12,
+            child: TextField(
+              controller: _nameController,
+              decoration: appPageOutlinedInputDecoration(
+                ctx,
+                labelText: tr('appName'),
+                isDense: true,
+              ),
+              textCapitalization: TextCapitalization.words,
             ),
           ),
           const SizedBox(height: 12),
-          TextField(
-            controller: _urlController,
-            decoration: appPageOutlinedInputDecoration(
-              ctx,
-              labelText: tr('trackedSource'),
-              isDense: true,
+          TvTextFieldFocus(
+            borderRadius: 12,
+            child: TextField(
+              controller: _authorController,
+              decoration: appPageOutlinedInputDecoration(
+                ctx,
+                labelText: tr('author'),
+                isDense: true,
+              ),
+              textCapitalization: TextCapitalization.words,
             ),
-            keyboardType: TextInputType.url,
+          ),
+          const SizedBox(height: 12),
+          TvTextFieldFocus(
+            borderRadius: 12,
+            child: TextField(
+              controller: _packageController,
+              decoration: appPageOutlinedInputDecoration(
+                ctx,
+                labelText: tr('package'),
+                isDense: true,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TvTextFieldFocus(
+            borderRadius: 12,
+            child: TextField(
+              controller: _urlController,
+              decoration: appPageOutlinedInputDecoration(
+                ctx,
+                labelText: tr('trackedSource'),
+                isDense: true,
+              ),
+              keyboardType: TextInputType.url,
+            ),
           ),
         ]),
         _materialAppPageSectionCard(ctx, tr('appIconActionsTitle'), [
@@ -2075,31 +2090,60 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
         ]),
         KeyedSubtree(
           key: _notesEditSectionKey,
-          child: _materialAppPageSectionCard(ctx, tr('notes'), [
-            AppBadgePickerRow(
-              iconId: _editBadgeIconId,
-              onChanged: (String? nextIcon) {
-                setState(() => _editBadgeIconId = nextIcon);
-              },
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _notesController,
-              focusNode: _notesEditFocusNode,
-              scrollPadding: const EdgeInsets.only(bottom: 160),
-              decoration: appPageOutlinedInputDecoration(
-                ctx,
-                labelText: null,
-                hintText: tr('notes'),
-                isDense: true,
+          child: _materialAppPageSectionCard(
+            ctx,
+            tr('notes'),
+            [
+              AppBadgePickerRow(
+                iconId: _editBadgeIconId,
+                onChanged: (String? nextIcon) {
+                  setState(() => _editBadgeIconId = nextIcon);
+                },
               ),
-              keyboardType: TextInputType.multiline,
-              textInputAction: TextInputAction.newline,
-              minLines: 3,
-              maxLines: 8,
-              textCapitalization: TextCapitalization.sentences,
-            ),
-          ]),
+              const SizedBox(height: 12),
+              TvTextFieldFocus(
+                textFocusNode: _notesEditFocusNode,
+                borderRadius: 12,
+                child: TextField(
+                  controller: _notesController,
+                  focusNode: _notesEditFocusNode,
+                  scrollPadding: const EdgeInsets.only(bottom: 160),
+                  decoration: appPageOutlinedInputDecoration(
+                    ctx,
+                    labelText: null,
+                    hintText: tr('notes'),
+                    isDense: true,
+                  ),
+                  keyboardType: TextInputType.multiline,
+                  textInputAction: TextInputAction.newline,
+                  minLines: 3,
+                  maxLines: 8,
+                  textCapitalization: TextCapitalization.sentences,
+                ),
+              ),
+            ],
+            sectionHeaderTrailing:
+                canFetchSourceDescription(
+                  _urlController.text.trim().isNotEmpty
+                      ? _urlController.text.trim()
+                      : appData.app.url,
+                  overrideSource: appData.app.overrideSource,
+                )
+                ? FetchSourceDescriptionButton(
+                    urlProvider: () => _urlController.text.trim().isNotEmpty
+                        ? _urlController.text.trim()
+                        : appData.app.url,
+                    overrideSourceProvider: () => appData.app.overrideSource,
+                    additionalSettingsProvider: () =>
+                        appData.app.additionalSettings,
+                    isWebLinkProvider: () => isWebLinkApp(appData.app),
+                    notesController: _notesController,
+                    onNotesUpdated: () {
+                      if (mounted) setState(() {});
+                    },
+                  )
+                : null,
+          ),
         ),
       ],
     );
@@ -2402,8 +2446,6 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     if (!widget.isEmbedded) {
       _controllerScope = ControllerScopeCallbacks(
-        onTriggerLeft: scrollToTop,
-        onTriggerRight: scrollToBottom,
         onEdit: startEditFromController,
         onStartAction: openOrInstallFromController,
       );

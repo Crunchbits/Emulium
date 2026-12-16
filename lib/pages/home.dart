@@ -526,16 +526,14 @@ class HomePageState extends State<HomePage> {
         return true;
       },
       onTriggerLeft: () {
-        if (_activeTabIndex == 0) {
-          return _appsPageState?.scrollToTop() ?? false;
-        }
-        return false;
+        if (!mounted || ModalRoute.of(context)?.isCurrent != true) return false;
+        cycleMainTab(-1);
+        return true;
       },
       onTriggerRight: () {
-        if (_activeTabIndex == 0) {
-          return _appsPageState?.scrollToBottom() ?? false;
-        }
-        return false;
+        if (!mounted || ModalRoute.of(context)?.isCurrent != true) return false;
+        cycleMainTab(1);
+        return true;
       },
       onSearch: () {
         if (_activeTabIndex == 0) {
@@ -1393,6 +1391,7 @@ class HomePageState extends State<HomePage> {
         if (currentKey is GlobalKey<SettingsPageState>) {
           final SettingsPageState? settingsPageState = currentKey.currentState;
           if (settingsPageState != null) {
+            if (settingsPageState.handleBack()) return;
             if (!await settingsPageState.confirmDiscardUnsavedChanges()) {
               return;
             }

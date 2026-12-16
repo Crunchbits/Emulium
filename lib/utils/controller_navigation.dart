@@ -89,6 +89,11 @@ class ControllerNavigation {
   /// (so `X` = Edit and `Start` = Open/Install act on the focused row).
   static String? focusedAppListingKey;
 
+  /// Remembers the most recently focused or opened app listing key on
+  /// [AppsPage] even after focus leaves the list (so Back from App Details
+  /// returns focus to that app entry).
+  static String? lastFocusedAppListingKey;
+
   static final List<ControllerScopeCallbacks> _scopes =
       <ControllerScopeCallbacks>[];
 
@@ -206,19 +211,11 @@ class ControllerNavigation {
   static bool dispatchShoulderRight() =>
       _dispatchTopDown((ControllerScopeCallbacks s) => s.onShoulderRight);
 
-  static bool dispatchTriggerLeft() {
-    if (_dispatchTopDown((ControllerScopeCallbacks s) => s.onTriggerLeft)) {
-      return true;
-    }
-    return scrollFocusedScrollableToEdge(toBottom: false);
-  }
+  static bool dispatchTriggerLeft() =>
+      _dispatchTopDown((ControllerScopeCallbacks s) => s.onTriggerLeft);
 
-  static bool dispatchTriggerRight() {
-    if (_dispatchTopDown((ControllerScopeCallbacks s) => s.onTriggerRight)) {
-      return true;
-    }
-    return scrollFocusedScrollableToEdge(toBottom: true);
-  }
+  static bool dispatchTriggerRight() =>
+      _dispatchTopDown((ControllerScopeCallbacks s) => s.onTriggerRight);
 
   static bool dispatchSearch() =>
       _dispatchTopDown((ControllerScopeCallbacks s) => s.onSearch);
@@ -362,6 +359,47 @@ class ControllerNavigation {
     if (candidate != null) {
       candidate.requestFocus();
       return true;
+    }
+    return false;
+  }
+
+  /// Whether another valid visible focus node exists inside [paneContext]
+  /// horizontally adjacent to [current] in [direction] (Left or Right) with
+  /// vertical overlap. Used by [SplitPaneFocusController] so intra-pane rows
+  /// (e.g. `Open` ↔ `Update` ↔ `⋮`) traverse normally before crossing panes.
+  static bool hasHorizontalNeighborInPane(
+    BuildContext? paneContext,
+    FocusNode? current, {
+    required bool toRight,
+  }) {
+    if (paneContext == null || !paneContext.mounted || current == null) {
+      return false;
+    }
+    final BuildContext? curCtx = current.context;
+    if (curCtx == null || !curCtx.mounted) return false;
+    final RenderObject? curRo = curCtx.findRenderObject();
+    if (curRo is! RenderBox || !curRo.attached || !curRo.hasSize) return false;
+    final Offset curTopLeft = curRo.localToGlobal(Offset.zero);
+    final Rect curRect = curTopLeft & curRo.size;
+
+    final FocusScopeNode scope = FocusScope.of(paneContext);
+    for (final FocusNode node in scope.traversalDescendants) {
+      if (identical(node, current)) continue;
+      if (!isValidVisibleFocusNode(node)) continue;
+      if (!isContextDescendantOf(node.context, paneContext)) continue;
+      final RenderObject? ro = node.context?.findRenderObject();
+      if (ro is! RenderBox || !ro.attached || !ro.hasSize) continue;
+      final Rect rect = ro.localToGlobal(Offset.zero) & ro.size;
+      // Require vertical overlap with current row.
+      if (rect.bottom <= curRect.top + 1 || rect.top >= curRect.bottom - 1) {
+        continue;
+      }
+      if (toRight && rect.center.dx > curRect.right - 2) {
+        return true;
+      }
+      if (!toRight && rect.center.dx < curRect.left + 2) {
+        return true;
+      }
     }
     return false;
   }
@@ -630,6 +668,11 @@ class _ControllerNavigationHostState extends State<ControllerNavigationHost> {
             _ControllerBackIntent: CallbackAction<_ControllerBackIntent>(
               onInvoke: (_ControllerBackIntent _) {
                 if (_isEditableTextFocused()) {
+                  if (ControllerNavigation._dispatchTopDown(
+                    (ControllerScopeCallbacks s) => s.onBack,
+                  )) {
+                    return null;
+                  }
                   FocusManager.instance.primaryFocus?.unfocus();
                   return null;
                 }
@@ -694,6 +737,237 @@ class _ControllerNavigationHostState extends State<ControllerNavigationHost> {
           child: widget.child,
         ),
       ),
+    );
+  }
+}
+
+/// Manages controller / D-pad focus memory and directional crossing between
+/// a split-pane screen's left (master) and right (detail) panes.
+///
+/// - Tracks the last focused [FocusNode] in each pane.
+/// - Crossing Left from the right pane restores the last focused element in
+///   the left pane (or top selectable element if none), rather than jumping by
+///   vertical alignment.
+/// - Crossing Right from the left pane restores the last focused element in
+///   the right pane (or top selectable element if none).
+/// - When an action in the left pane changes the right pane's view,
+///   [onRightPaneViewChanged] clears right-pane memory, scrolls the right pane
+///   to the top, and focuses its first selectable top element.
+/// - [focusLastLeftOrTop] returns focus from the right pane back to the last
+///   focused element in the left pane (used on controller/system Back).
+class SplitPaneFocusController {
+  SplitPaneFocusController({
+    required this.leftPaneKey,
+    required this.rightPaneKey,
+    this.leftDefaultPredicate,
+  });
+
+  final GlobalKey leftPaneKey;
+  final GlobalKey rightPaneKey;
+  final bool Function(FocusNode node)? leftDefaultPredicate;
+
+  FocusNode? lastLeftFocusNode;
+  FocusNode? lastRightFocusNode;
+  bool _attached = false;
+
+  void attach() {
+    if (_attached) return;
+    _attached = true;
+    FocusManager.instance.addListener(_onPrimaryFocusChanged);
+  }
+
+  void detach() {
+    if (!_attached) return;
+    _attached = false;
+    FocusManager.instance.removeListener(_onPrimaryFocusChanged);
+  }
+
+  void _onPrimaryFocusChanged() {
+    final FocusNode? primary = FocusManager.instance.primaryFocus;
+    if (!ControllerNavigation.isValidVisibleFocusNode(primary)) return;
+    if (ControllerNavigation.isContextDescendantOf(
+      primary!.context,
+      leftPaneKey.currentContext,
+    )) {
+      lastLeftFocusNode = primary;
+    } else if (ControllerNavigation.isContextDescendantOf(
+      primary.context,
+      rightPaneKey.currentContext,
+    )) {
+      lastRightFocusNode = primary;
+    }
+  }
+
+  bool get isFocusInRightPane =>
+      ControllerNavigation.isFocusInsideContext(rightPaneKey.currentContext);
+
+  bool get isFocusInLeftPane =>
+      ControllerNavigation.isFocusInsideContext(leftPaneKey.currentContext);
+
+  /// Restores the last focused element in the left pane, or focuses its top
+  /// selectable element if none is remembered / valid.
+  bool focusLastLeftOrTop({bool Function(FocusNode node)? fallbackPredicate}) {
+    final BuildContext? leftCtx = leftPaneKey.currentContext;
+    if (leftCtx == null || !leftCtx.mounted) return false;
+    final FocusNode? remembered = lastLeftFocusNode;
+    if (ControllerNavigation.isValidVisibleFocusNode(remembered) &&
+        ControllerNavigation.isContextDescendantOf(
+          remembered!.context,
+          leftCtx,
+        )) {
+      remembered.requestFocus();
+      return true;
+    }
+    final bool Function(FocusNode)? pred =
+        fallbackPredicate ?? leftDefaultPredicate;
+    if (pred != null &&
+        ControllerNavigation.focusFirstInContext(leftCtx, predicate: pred)) {
+      return true;
+    }
+    return ControllerNavigation.focusFirstInContext(leftCtx);
+  }
+
+  /// Restores the last focused element in the right pane, or focuses its top
+  /// selectable element if none is remembered / valid.
+  bool focusLastRightOrTop() {
+    final BuildContext? rightCtx = rightPaneKey.currentContext;
+    if (rightCtx == null || !rightCtx.mounted) return false;
+    final FocusNode? remembered = lastRightFocusNode;
+    if (ControllerNavigation.isValidVisibleFocusNode(remembered) &&
+        ControllerNavigation.isContextDescendantOf(
+          remembered!.context,
+          rightCtx,
+        )) {
+      remembered.requestFocus();
+      return true;
+    }
+    return ControllerNavigation.focusFirstInContext(rightCtx);
+  }
+
+  void _scrollFirstScrollableInContextToTop(BuildContext? rootCtx) {
+    if (rootCtx == null || !rootCtx.mounted) return;
+    void visit(Element el) {
+      if (el is StatefulElement && el.state is ScrollableState) {
+        final ScrollPosition pos = (el.state as ScrollableState).position;
+        if (pos.hasPixels && pos.pixels > pos.minScrollExtent) {
+          pos.jumpTo(pos.minScrollExtent);
+        }
+        return;
+      }
+      el.visitChildren(visit);
+    }
+
+    if (rootCtx is Element) {
+      rootCtx.visitChildren(visit);
+    }
+  }
+
+  /// Call when selecting an item on the left pane changes the right pane's
+  /// view. Resets right-pane focus memory, scrolls the right pane to top, and
+  /// focuses its first selectable top element (when controller mode is active
+  /// or [force] is true).
+  void onRightPaneViewChanged({
+    ScrollController? rightScrollController,
+    bool force = false,
+  }) {
+    lastRightFocusNode = null;
+    if (!force && !ControllerNavigation.focusHighlightActive.value) return;
+
+    void focusTopOfRightPane({int remainingRetries = 1}) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (rightScrollController != null &&
+            rightScrollController.hasClients &&
+            rightScrollController.offset > 0) {
+          rightScrollController.jumpTo(0);
+        } else {
+          _scrollFirstScrollableInContextToTop(rightPaneKey.currentContext);
+        }
+        final bool focused = ControllerNavigation.focusFirstInContext(
+          rightPaneKey.currentContext,
+        );
+        if (!focused && remainingRetries > 0) {
+          focusTopOfRightPane(remainingRetries: remainingRetries - 1);
+        }
+      });
+    }
+
+    focusTopOfRightPane();
+  }
+
+  bool _isEditableText(FocusNode? node) {
+    final BuildContext? ctx = node?.context;
+    if (ctx == null || !ctx.mounted) return false;
+    if (ctx.widget is EditableText) return true;
+    return ctx.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  /// Wraps the left pane widget to intercept Right-arrow crossing to the right
+  /// pane using remembered focus instead of vertical alignment.
+  Widget wrapLeftPane({required Widget child}) {
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      onKeyEvent: (FocusNode node, KeyEvent event) {
+        if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+          return KeyEventResult.ignored;
+        }
+        if (event.logicalKey != LogicalKeyboardKey.arrowRight) {
+          return KeyEventResult.ignored;
+        }
+        final FocusNode? primary = FocusManager.instance.primaryFocus;
+        if (_isEditableText(primary)) return KeyEventResult.ignored;
+        if (ControllerNavigation.hasHorizontalNeighborInPane(
+          leftPaneKey.currentContext,
+          primary,
+          toRight: true,
+        )) {
+          return KeyEventResult.ignored;
+        }
+        if (rightPaneKey.currentContext == null) {
+          return KeyEventResult.ignored;
+        }
+        if (focusLastRightOrTop()) {
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: child,
+    );
+  }
+
+  /// Wraps the right pane widget to intercept Left-arrow crossing back to the
+  /// left pane using remembered focus instead of vertical alignment.
+  Widget wrapRightPane({required Widget child}) {
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      onKeyEvent: (FocusNode node, KeyEvent event) {
+        if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+          return KeyEventResult.ignored;
+        }
+        if (event.logicalKey != LogicalKeyboardKey.arrowLeft) {
+          return KeyEventResult.ignored;
+        }
+        final FocusNode? primary = FocusManager.instance.primaryFocus;
+        if (_isEditableText(primary)) return KeyEventResult.ignored;
+        if (ControllerNavigation.hasHorizontalNeighborInPane(
+          rightPaneKey.currentContext,
+          primary,
+          toRight: false,
+        )) {
+          return KeyEventResult.ignored;
+        }
+        if (leftPaneKey.currentContext == null) {
+          return KeyEventResult.ignored;
+        }
+        if (focusLastLeftOrTop()) {
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: child,
     );
   }
 }

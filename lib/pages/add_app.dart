@@ -30,6 +30,7 @@ import 'package:obtainium/providers/notifications_provider.dart';
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/providers/source_provider.dart';
 import 'package:obtainium/providers/virustotal_provider.dart';
+import 'package:obtainium/services/source_description_service.dart';
 import 'package:obtainium/store_source_icons.dart';
 import 'package:obtainium/theme/app_dialog_theme.dart';
 import 'package:obtainium/theme/app_form_field_styles.dart';
@@ -1077,7 +1078,11 @@ class AddAppPageState extends State<AddAppPage> {
     }
     return SizedBox(
       height: SettingsProvider.collapsedHeaderHeight,
-      child: textField,
+      child: TvTextFieldFocus(
+        textFocusNode: _urlFieldFocusNode,
+        borderRadius: SettingsProvider.collapsedHeaderHeight / 2,
+        child: textField,
+      ),
     );
   }
 
@@ -2487,7 +2492,30 @@ class AddAppPageState extends State<AddAppPage> {
                 children: [
                   Padding(
                     padding: const EdgeInsets.only(top: 8, bottom: 10),
-                    child: appPageCardSectionHeaderLabel(context, tr('notes')),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: appPageCardSectionHeaderLabel(
+                            context,
+                            tr('notes'),
+                          ),
+                        ),
+                        if (canFetchSourceDescription(
+                          userInput,
+                          overrideSource: pickedSourceOverride,
+                        ))
+                          FetchSourceDescriptionButton(
+                            urlProvider: () => userInput,
+                            overrideSourceProvider: () => pickedSourceOverride,
+                            isWebLinkProvider: () =>
+                                pickedSourceOverride == 'WebLink',
+                            notesController: _notesController,
+                            onNotesUpdated: () {
+                              if (mounted) setState(() {});
+                            },
+                          ),
+                      ],
+                    ),
                   ),
                   AppBadgePickerRow(
                     iconId: _badgeIconId,
@@ -2496,14 +2524,11 @@ class AddAppPageState extends State<AddAppPage> {
                     },
                   ),
                   const SizedBox(height: 12),
-                  if (settingsProvider.isTV)
-                    TvTextFieldFocus(
-                      textFocusNode: _notesFocusNode,
-                      borderRadius: 12,
-                      child: notesField,
-                    )
-                  else
-                    notesField,
+                  TvTextFieldFocus(
+                    textFocusNode: _notesFocusNode,
+                    borderRadius: 12,
+                    child: notesField,
+                  ),
                 ],
               ),
             ),
@@ -2826,15 +2851,11 @@ class AddAppPageState extends State<AddAppPage> {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
-            // TV (D23): the field doesn't trap the remote, and its help
-            // button sits beside it, where the remote can reach it.
-            child: isTV
-                ? TvTextFieldFocus(
-                    textFocusNode: _searchSomeSourcesFocusNode,
-                    borderRadius: _searchFieldRadius,
-                    child: searchField,
-                  )
-                : searchField,
+            child: TvTextFieldFocus(
+              textFocusNode: _searchSomeSourcesFocusNode,
+              borderRadius: _searchFieldRadius,
+              child: searchField,
+            ),
           ),
           if (isTV) searchHelp,
           const SizedBox(width: 10),

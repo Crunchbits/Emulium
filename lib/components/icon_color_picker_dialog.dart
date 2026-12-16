@@ -4,6 +4,8 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:obtainium/components/generated_form_renderer.dart'
+    show TvTextFieldFocus;
 import 'package:obtainium/components/tv_slider_wrapper.dart';
 import 'package:obtainium/components/ui_widgets.dart' show TvFocusRing;
 import 'package:obtainium/providers/settings_provider.dart' show hapticSelection;
@@ -208,20 +210,23 @@ class _IconColorPickerDialogState extends State<_IconColorPickerDialog> {
     required TextEditingController controller,
   }) {
     return Expanded(
-      child: TextField(
-        key: fieldKey,
-        controller: controller,
-        keyboardType: TextInputType.number,
-        inputFormatters: <TextInputFormatter>[
-          FilteringTextInputFormatter.digitsOnly,
-          LengthLimitingTextInputFormatter(3),
-        ],
-        decoration: appPageOutlinedInputDecoration(
-          context,
-          labelText: label,
-          isDense: true,
+      child: TvTextFieldFocus(
+        borderRadius: 12,
+        child: TextField(
+          key: fieldKey,
+          controller: controller,
+          keyboardType: TextInputType.number,
+          inputFormatters: <TextInputFormatter>[
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(3),
+          ],
+          decoration: appPageOutlinedInputDecoration(
+            context,
+            labelText: label,
+            isDense: true,
+          ),
+          onChanged: (_) => _onRgbFieldChanged(),
         ),
-        onChanged: (_) => _onRgbFieldChanged(),
       ),
     );
   }
@@ -278,23 +283,26 @@ class _IconColorPickerDialogState extends State<_IconColorPickerDialog> {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: TextField(
-                      key: const ValueKey<String>('icon_color_hex_field'),
-                      controller: _hexController,
-                      textCapitalization: TextCapitalization.characters,
-                      inputFormatters: <TextInputFormatter>[
-                        FilteringTextInputFormatter.allow(
-                          RegExp(r'[#0-9a-fA-F]'),
+                    child: TvTextFieldFocus(
+                      borderRadius: 12,
+                      child: TextField(
+                        key: const ValueKey<String>('icon_color_hex_field'),
+                        controller: _hexController,
+                        textCapitalization: TextCapitalization.characters,
+                        inputFormatters: <TextInputFormatter>[
+                          FilteringTextInputFormatter.allow(
+                            RegExp(r'[#0-9a-fA-F]'),
+                          ),
+                          LengthLimitingTextInputFormatter(7),
+                        ],
+                        decoration: appPageOutlinedInputDecoration(
+                          context,
+                          labelText: tr('hexColor'),
+                          hintText: '#FF5722',
+                          isDense: true,
                         ),
-                        LengthLimitingTextInputFormatter(7),
-                      ],
-                      decoration: appPageOutlinedInputDecoration(
-                        context,
-                        labelText: tr('hexColor'),
-                        hintText: '#FF5722',
-                        isDense: true,
+                        onChanged: _onHexChanged,
                       ),
-                      onChanged: _onHexChanged,
                     ),
                   ),
                 ],

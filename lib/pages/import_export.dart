@@ -12,7 +12,7 @@ import 'package:obtainium/components/custom_app_bar.dart';
 import 'package:obtainium/components/generated_form_renderer.dart';
 import 'package:obtainium/components/rippling_wavy_progress/linear.dart';
 import 'package:obtainium/components/ui_widgets.dart'
-    show AppSwitchListTile, ExplainedWhenOff;
+    show AppSwitchListTile, ExplainedWhenOff, TvFocusRing;
 import 'package:obtainium/custom_errors.dart';
 import 'package:obtainium/providers/apps_provider.dart';
 import 'package:obtainium/providers/settings_provider.dart';
@@ -125,9 +125,19 @@ class _ImportExportPageState extends State<ImportExportPage> {
             ? disabledForeground
             : buttonScheme.primary,
       ),
+      backgroundColor: WidgetStateProperty.resolveWith(
+        (Set<WidgetState> states) => states.contains(WidgetState.focused)
+            ? buttonScheme.primary.withValues(alpha: 0.18)
+            : null,
+      ),
+      overlayColor: WidgetStateProperty.resolveWith(
+        (Set<WidgetState> states) => states.contains(WidgetState.focused)
+            ? buttonScheme.primary.withValues(alpha: 0.22)
+            : null,
+      ),
       side: WidgetStateProperty.resolveWith(
         (Set<WidgetState> states) => BorderSide(
-          width: 1,
+          width: states.contains(WidgetState.focused) ? 3.0 : 1,
           color: states.contains(WidgetState.disabled)
               ? buttonScheme.onSurface.withValues(alpha: 0.12)
               : buttonScheme.primary,
@@ -424,11 +434,14 @@ class _ImportExportPageState extends State<ImportExportPage> {
         message: tooltipMessage,
         child: ExplainedWhenOff(
           reason: off,
-          child: TextButton(
-            style: folderPickOutlineStyle,
-            onPressed: off == null && !busy ? onPressed : null,
-            // Coloured by the style, so it mutes with the button.
-            child: const Icon(Icons.folder_open_rounded),
+          child: TvFocusRing(
+            borderRadius: BorderRadius.circular(24),
+            child: TextButton(
+              style: folderPickOutlineStyle,
+              onPressed: off == null && !busy ? onPressed : null,
+              // Coloured by the style, so it mutes with the button.
+              child: const Icon(Icons.folder_open_rounded),
+            ),
           ),
         ),
       );
@@ -991,27 +1004,31 @@ class _ImportExportPageState extends State<ImportExportPage> {
                                     !exportSnapshot.hasData))
                               Padding(
                                 padding: importPageCardRowPadding,
-                                child: TextField(
-                                  controller: _autoExportFileNameController ??=
-                                      TextEditingController(
-                                        text:
-                                            settingsProvider
-                                                .autoExportFileName ??
-                                            '',
+                                child: TvTextFieldFocus(
+                                  borderRadius: 12,
+                                  child: TextField(
+                                    controller: _autoExportFileNameController ??=
+                                        TextEditingController(
+                                          text:
+                                              settingsProvider
+                                                  .autoExportFileName ??
+                                              '',
+                                        ),
+                                    decoration: appPageOutlinedInputDecoration(
+                                      context,
+                                      labelText: tr('autoExportFileName'),
+                                      hintText: tr(
+                                        'obtainiumExportHyphenatedLowercase',
                                       ),
-                                  decoration: appPageOutlinedInputDecoration(
-                                    context,
-                                    labelText: tr('autoExportFileName'),
-                                    hintText: tr(
-                                      'obtainiumExportHyphenatedLowercase',
+                                      isDense: true,
                                     ),
-                                    isDense: true,
+                                    onChanged: (String value) {
+                                      settingsProvider.autoExportFileName =
+                                          value;
+                                      _storedAutoExportFileName =
+                                          settingsProvider.autoExportFileName;
+                                    },
                                   ),
-                                  onChanged: (String value) {
-                                    settingsProvider.autoExportFileName = value;
-                                    _storedAutoExportFileName =
-                                        settingsProvider.autoExportFileName;
-                                  },
                                 ),
                               ),
                             // Import picks a file, and Export a folder when

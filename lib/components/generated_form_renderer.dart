@@ -20,6 +20,7 @@ import 'package:obtainium/theme/app_form_field_styles.dart';
 import 'package:obtainium/theme/app_page_icon_colors.dart';
 import 'package:obtainium/utils/category_icons.dart';
 import 'package:obtainium/utils/color_utils.dart';
+import 'package:obtainium/utils/controller_navigation.dart';
 import 'package:obtainium/widgets/help_hint_icon.dart';
 import 'package:flutter_typeahead/flutter_typeahead.dart';
 import 'package:provider/provider.dart';
@@ -786,16 +787,28 @@ class _ThemePinnedDropdownFormField extends StatelessWidget {
 /// the field's own decoration uses) and is painted over the field: ObtainX's
 /// fields are filled, so a ring behind one would be hidden by its fill except
 /// at the corners (v1.7.5 sync U2, upstream #3491).
+/// Wraps a [TextField] / [TextFormField] so directional/controller navigation
+/// highlights the field first without stealing focus or opening the keyboard:
+///
+/// 1. **Highlighted (navigation mode):** D-pad / joystick focuses the outer
+///    wrapper and paints a clear primary border; arrows traverse freely.
+/// 2. **Editing mode:** Pressing Confirm (`A`, or `B` when A/B are swapped, or
+///    Enter/Select on TV remotes) focuses the inner text field for typing.
+/// 3. **Exit editing:** Pressing controller Confirm, controller Back, or
+///    Android Back unfocuses the text field, dismisses the keyboard, and
+///    returns focus to the outer wrapper without popping the page.
+///
+/// Direct touch taps bypass the wrapper and focus the text field immediately.
 class TvTextFieldFocus extends StatefulWidget {
   final Widget child;
-  final FocusNode textFocusNode;
+  final FocusNode? textFocusNode;
   final double borderRadius;
 
   const TvTextFieldFocus({
     super.key,
     required this.child,
-    required this.textFocusNode,
-    this.borderRadius = 4,
+    this.textFocusNode,
+    this.borderRadius = 12,
   });
 
   @override
@@ -804,77 +817,243 @@ class TvTextFieldFocus extends StatefulWidget {
 
 class _TvTextFieldFocusState extends State<TvTextFieldFocus> {
   final FocusNode _outerFocus = FocusNode();
+  final GlobalKey _childKey = GlobalKey();
+  late final ControllerScopeCallbacks _backScope;
   bool _activated = false;
 
   @override
   void initState() {
     super.initState();
-    widget.textFocusNode.addListener(_onTextFocusChange);
+    widget.textFocusNode?.addListener(_onTextFocusChange);
+    FocusManager.instance.addListener(_onGlobalFocusChange);
+    _backScope = ControllerScopeCallbacks(
+      onBack: () {
+        if (!_activated) return false;
+        _exitEditing(refocusOuter: true);
+        return true;
+      },
+    );
   }
 
   @override
   void didUpdateWidget(covariant TvTextFieldFocus oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.textFocusNode != oldWidget.textFocusNode) {
-      oldWidget.textFocusNode.removeListener(_onTextFocusChange);
-      widget.textFocusNode.addListener(_onTextFocusChange);
+      oldWidget.textFocusNode?.removeListener(_onTextFocusChange);
+      widget.textFocusNode?.addListener(_onTextFocusChange);
     }
   }
 
+  bool _isInnerFocused() {
+    if (widget.textFocusNode != null) {
+      return widget.textFocusNode!.hasFocus;
+    }
+    return ControllerNavigation.isFocusInsideContext(_childKey.currentContext);
+  }
+
   void _onTextFocusChange() {
-    if (!widget.textFocusNode.hasFocus && _activated) {
-      setState(() => _activated = false);
+    if (!mounted) return;
+    if (widget.textFocusNode != null &&
+        !widget.textFocusNode!.hasFocus &&
+        _activated) {
+      _exitEditing(
+        refocusOuter: ControllerNavigation.focusHighlightActive.value,
+      );
+    }
+  }
+
+  void _onGlobalFocusChange() {
+    if (!mounted || !_activated) return;
+    if (widget.textFocusNode != null) return;
+    if (!ControllerNavigation.isFocusInsideContext(_childKey.currentContext)) {
+      _exitEditing(refocusOuter: false);
+    }
+  }
+
+  bool _readSwapAB() {
+    try {
+      return context.read<SettingsProvider>().swapControllerAB;
+    } on ProviderNotFoundException {
+      return false;
+    }
+  }
+
+  void _enterEditing() {
+    if (_activated) return;
+    hapticSelection();
+    ControllerNavigation.pushScope(_backScope);
+    setState(() => _activated = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_activated) return;
+      if (widget.textFocusNode != null) {
+        widget.textFocusNode!.requestFocus();
+      } else {
+        ControllerNavigation.focusFirstInContext(_childKey.currentContext);
+      }
+    });
+  }
+
+  void _exitEditing({required bool refocusOuter}) {
+    if (!_activated) return;
+    _activated = false;
+    ControllerNavigation.popScope(_backScope);
+    if (refocusOuter && mounted) {
+      // Enable and focus _outerFocus synchronously so primaryFocus moves
+      // straight from the inner TextField to _outerFocus with no unfocused
+      // gap that could trigger route-level focus recovery.
+      _outerFocus.canRequestFocus = true;
+      _outerFocus.skipTraversal = false;
       _outerFocus.requestFocus();
+      setState(() {});
+      return;
+    }
+    if (widget.textFocusNode != null && widget.textFocusNode!.hasFocus) {
+      widget.textFocusNode!.unfocus();
+    } else if (ControllerNavigation.isFocusInsideContext(
+      _childKey.currentContext,
+    )) {
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
+    if (mounted) {
+      setState(() {});
     }
   }
 
   @override
   void dispose() {
-    widget.textFocusNode.removeListener(_onTextFocusChange);
+    if (_activated) {
+      ControllerNavigation.popScope(_backScope);
+    }
+    FocusManager.instance.removeListener(_onGlobalFocusChange);
+    widget.textFocusNode?.removeListener(_onTextFocusChange);
     _outerFocus.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    // Off TV the field is tapped and typed into directly; the frame would
-    // only get in the way (and keep the field from taking focus).
     bool isTV;
     try {
       isTV = context.select<SettingsProvider, bool>((s) => s.isTV);
     } on ProviderNotFoundException {
       isTV = false;
     }
-    if (!isTV) return widget.child;
-    return Focus(
-      focusNode: _outerFocus,
-      onKeyEvent: (node, event) {
-        if (event is KeyDownEvent &&
-            (event.logicalKey == LogicalKeyboardKey.select ||
-                event.logicalKey == LogicalKeyboardKey.enter)) {
-          setState(() => _activated = true);
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            widget.textFocusNode.requestFocus();
-          });
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: ControllerNavigation.focusHighlightActive,
+      builder: (BuildContext context, bool highlightActive, _) {
+        final bool gateWithTwoStep = isTV || highlightActive;
+        final bool blockInnerFocus = gateWithTwoStep && !_activated;
+        final ColorScheme scheme = Theme.of(context).colorScheme;
+
+        return PopScope(
+          canPop: !_activated,
+          onPopInvokedWithResult: (bool didPop, Object? _) {
+            if (!didPop && _activated) {
+              _exitEditing(refocusOuter: true);
+            }
+          },
+          child: Actions(
+            actions: <Type, Action<Intent>>{
+              ActivateIntent: CallbackAction<ActivateIntent>(
+                onInvoke: (ActivateIntent _) {
+                  if (!gateWithTwoStep) return null;
+                  if (_activated) {
+                    hapticSelection();
+                    _exitEditing(refocusOuter: true);
+                  } else {
+                    _enterEditing();
+                  }
+                  return null;
+                },
+              ),
+              ButtonActivateIntent: CallbackAction<ButtonActivateIntent>(
+                onInvoke: (ButtonActivateIntent _) {
+                  if (!gateWithTwoStep) return null;
+                  if (_activated) {
+                    hapticSelection();
+                    _exitEditing(refocusOuter: true);
+                  } else {
+                    _enterEditing();
+                  }
+                  return null;
+                },
+              ),
+            },
+            child: Focus(
+              focusNode: _outerFocus,
+              canRequestFocus: gateWithTwoStep && !_activated,
+              skipTraversal: !gateWithTwoStep || _activated,
+              onKeyEvent: (FocusNode node, KeyEvent event) {
+                if (!gateWithTwoStep || event is! KeyDownEvent) {
+                  return KeyEventResult.ignored;
+                }
+                final LogicalKeyboardKey key = event.logicalKey;
+                final bool swapAB = _readSwapAB();
+                final LogicalKeyboardKey confirmKey = swapAB
+                    ? LogicalKeyboardKey.gameButtonB
+                    : LogicalKeyboardKey.gameButtonA;
+                final LogicalKeyboardKey backKey = swapAB
+                    ? LogicalKeyboardKey.gameButtonA
+                    : LogicalKeyboardKey.gameButtonB;
+
+                if (!_activated) {
+                  if (key == LogicalKeyboardKey.select ||
+                      key == LogicalKeyboardKey.enter ||
+                      key == LogicalKeyboardKey.numpadEnter ||
+                      key == confirmKey) {
+                    _enterEditing();
+                    return KeyEventResult.handled;
+                  }
+                  return KeyEventResult.ignored;
+                }
+
+                // Editing mode active: gamepad Confirm, gamepad Back, Escape,
+                // or Android goBack exits editing and restores outer highlight.
+                if (key == confirmKey ||
+                    key == backKey ||
+                    key == LogicalKeyboardKey.escape ||
+                    key == LogicalKeyboardKey.goBack) {
+                  if (_isInnerFocused() || _activated) {
+                    hapticSelection();
+                    _exitEditing(refocusOuter: true);
+                    return KeyEventResult.handled;
+                  }
+                }
+                return KeyEventResult.ignored;
+              },
+              child: ListenableBuilder(
+                listenable: _outerFocus,
+                builder: (BuildContext context, Widget? child) {
+                  final bool showOuterRing =
+                      gateWithTwoStep && _outerFocus.hasFocus && !_activated;
+                  return Container(
+                    foregroundDecoration: showOuterRing
+                        ? BoxDecoration(
+                            border: Border.all(
+                              color: scheme.primary,
+                              width: 2.2,
+                            ),
+                            borderRadius: BorderRadius.circular(
+                              widget.borderRadius,
+                            ),
+                            color: scheme.primary.withValues(alpha: 0.08),
+                          )
+                        : null,
+                    child: KeyedSubtree(
+                      key: _childKey,
+                      child: ExcludeFocus(
+                        excluding: blockInnerFocus,
+                        child: widget.child,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
       },
-      child: ListenableBuilder(
-        listenable: _outerFocus,
-        builder: (context, child) => Container(
-          foregroundDecoration: _outerFocus.hasFocus && !_activated
-              ? BoxDecoration(
-                  border: Border.all(
-                    color: Theme.of(context).colorScheme.primary,
-                    width: 2,
-                  ),
-                  borderRadius: BorderRadius.circular(widget.borderRadius),
-                )
-              : null,
-          child: ExcludeFocus(excluding: !_activated, child: widget.child),
-        ),
-      ),
     );
   }
 }
@@ -1275,15 +1454,12 @@ class _GeneratedFormState extends State<GeneratedForm> {
                   return null;
                 },
               );
-              if (context.read<SettingsProvider>().isTV) {
-                return TvTextFieldFocus(
-                  textFocusNode: focusNode,
-                  // The filled field's corners; an underlined one has none.
-                  borderRadius: widget.outlinedInputFields ? outlinedRadius : 4,
-                  child: textField,
-                );
-              }
-              return textField;
+              return TvTextFieldFocus(
+                textFocusNode: focusNode,
+                // The filled field's corners; an underlined one has none.
+                borderRadius: widget.outlinedInputFields ? outlinedRadius : 4,
+                child: textField,
+              );
             },
             itemBuilder: (context, value) {
               return ListTile(title: Text(value));

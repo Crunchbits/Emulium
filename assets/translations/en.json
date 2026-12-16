@@ -1119,5 +1119,12 @@
     "webLinkReminderDueSingle": "Time to check {}",
     "webLinkReminderDueMultiple": "Time to check {} and {} more link(s)",
     "webLinkRemindersNotifChannel": "Web link reminders",
-    "webLinkRemindersNotifDescription": "Reminders to manually check saved web links"
+    "webLinkRemindersNotifDescription": "Reminders to manually check saved web links",
+    "fetchDescription": "Fetch description",
+    "fetchingDescription": "Fetching…",
+    "noDescriptionFound": "No description available for this source",
+    "fetchDescriptionConfirmTitle": "Use fetched description?",
+    "fetchDescriptionConfirmBody": "This entry already has notes. Replace them with the fetched description or append it below?",
+    "replace": "Replace",
+    "append": "Append"
 }
