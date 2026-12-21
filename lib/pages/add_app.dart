@@ -37,6 +37,8 @@ import 'package:obtainium/theme/app_form_field_styles.dart';
 import 'package:obtainium/theme/app_page_icon_colors.dart';
 import 'package:obtainium/theme/app_theme_accent.dart';
 import 'package:obtainium/theme/m3e_expressive_list.dart';
+import 'package:obtainium/utils/controller_navigation.dart'
+    show ControllerBottomOverlay;
 import 'package:obtainium/utils/format_utils.dart';
 import 'package:obtainium/utils/update_health.dart' show updateHealthSectionKey;
 import 'package:obtainium/widgets/help_hint_icon.dart';
@@ -2275,24 +2277,28 @@ class AddAppPageState extends State<AddAppPage> {
     Widget buildBottomActionFab() {
       final bool addsSearchResults =
           widget._searchAddsMultipleApps && _mode == _AddMode.search;
-      return FloatingActionButton.extended(
-        key: ValueKey<String>(
-          addsSearchResults
-              ? 'add-search-results-save-fab'
-              : 'add-app-save-fab',
+      return TvFocusRing(
+        borderRadius: BorderRadius.circular(18),
+        child: FloatingActionButton.extended(
+          key: ValueKey<String>(
+            addsSearchResults
+                ? 'add-search-results-save-fab'
+                : 'add-app-save-fab',
+          ),
+          heroTag: 'add-app-save-fab',
+          onPressed:
+              addsSearchResults ? batchSearchAddAction() : urlAddAction(),
+          icon: gettingAppInfo
+              ? ExpressiveLoadingIndicator(
+                  color: Theme.of(context).colorScheme.onPrimaryContainer,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 24,
+                    height: 24,
+                  ),
+                )
+              : const Icon(Icons.save_rounded),
+          label: Text(tr('save')),
         ),
-        heroTag: 'add-app-save-fab',
-        onPressed: addsSearchResults ? batchSearchAddAction() : urlAddAction(),
-        icon: gettingAppInfo
-            ? ExpressiveLoadingIndicator(
-                color: Theme.of(context).colorScheme.onPrimaryContainer,
-                constraints: const BoxConstraints.tightFor(
-                  width: 24,
-                  height: 24,
-                ),
-              )
-            : const Icon(Icons.save_rounded),
-        label: Text(tr('save')),
       );
     }
 
@@ -2309,24 +2315,45 @@ class AddAppPageState extends State<AddAppPage> {
             _fabHorizontalMargin,
             appVaultFabBottomPadding,
           ),
-          child: TweenAnimationBuilder<double>(
-            tween: Tween<double>(end: showBottomActionFab ? 1 : 0),
-            duration: const Duration(milliseconds: 320),
-            curve: Curves.easeInOutCubicEmphasized,
-            builder: (context, animationValue, child) {
-              return IgnorePointer(
-                ignoring: !showBottomActionFab,
-                child: Opacity(opacity: animationValue, child: child),
-              );
-            },
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 180),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              transitionBuilder: (child, animation) {
-                return FadeTransition(opacity: animation, child: child);
+          child: ExcludeFocus(
+            excluding: !showBottomActionFab,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween<double>(end: showBottomActionFab ? 1 : 0),
+              duration: const Duration(milliseconds: 320),
+              curve: Curves.easeInOutCubicEmphasized,
+              builder: (context, animationValue, child) {
+                return IgnorePointer(
+                  ignoring: !showBottomActionFab,
+                  child: Opacity(opacity: animationValue, child: child),
+                );
               },
-              child: buildBottomActionFab(),
+              child: showBottomActionFab
+                  ? ControllerBottomOverlay(
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 180),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        transitionBuilder: (child, animation) {
+                          return FadeTransition(
+                            opacity: animation,
+                            child: child,
+                          );
+                        },
+                        child: buildBottomActionFab(),
+                      ),
+                    )
+                  : AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 180),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, animation) {
+                        return FadeTransition(
+                          opacity: animation,
+                          child: child,
+                        );
+                      },
+                      child: buildBottomActionFab(),
+                    ),
             ),
           ),
         ),

@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:obtainium/components/ui_widgets.dart' show TvFocusRing;
 import 'package:obtainium/providers/settings_provider.dart';
 import 'package:obtainium/theme/app_theme_accent.dart';
+import 'package:obtainium/utils/controller_navigation.dart'
+    show ControllerTopOverlay;
 import 'package:provider/provider.dart';
 
 class CustomAppBar extends StatefulWidget {
@@ -239,7 +241,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
         forceMaterialTransparency: transparentAppBar,
         iconTheme: IconThemeData(color: colorScheme.onSurface),
         actionsIconTheme: IconThemeData(color: colorScheme.onSurface),
-        flexibleSpace: headerBackground,
+        flexibleSpace: ControllerTopOverlay(child: headerBackground),
         // Directional, so a right-to-left layout gets the same 20 px start
         // inset; the title tap's ripple shift relies on it (Phase C).
         title: Padding(
@@ -316,7 +318,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
       forceMaterialTransparency: transparentAppBar,
       iconTheme: IconThemeData(color: colorScheme.onSurface),
       actionsIconTheme: IconThemeData(color: colorScheme.onSurface),
-      flexibleSpace: flexibleSpace,
+      flexibleSpace: ControllerTopOverlay(child: flexibleSpace),
     );
   }
 }

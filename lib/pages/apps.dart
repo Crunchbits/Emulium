@@ -3504,91 +3504,102 @@ class AppsPageState extends State<AppsPage> {
             maxWidth: matchHomeNavigationPosition ? 336 : double.infinity,
           ),
           child: _HideWhileKeyboardOpen(
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                if (hasMassObtainOperations)
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      FloatingActionButton.small(
-                        heroTag: '${heroScope}_update_all_fab',
+            child: ControllerBottomOverlay(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  if (hasMassObtainOperations)
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        TvFocusRing(
+                          borderRadius: BorderRadius.circular(14),
+                          child: FloatingActionButton.small(
+                            heroTag: '${heroScope}_update_all_fab',
+                            elevation: 6,
+                            highlightElevation: 8,
+                            backgroundColor: Theme.of(context)
+                                .colorScheme
+                                .primaryContainer,
+                            foregroundColor: Theme.of(context)
+                                .colorScheme
+                                .onPrimaryContainer,
+                            onPressed: () {
+                              hapticSelection();
+                              runMassObtain();
+                            },
+                            tooltip: null,
+                            child: Icon(
+                              Icons.file_download_outlined,
+                              size: 20,
+                              semanticLabel: tr('installUpdateApps'),
+                            ),
+                          ),
+                        ),
+                        if (pageUpdateCount > 0)
+                          Positioned(
+                            left: -4,
+                            bottom: -4,
+                            child: Badge(
+                              label: Text(pageUpdateCount.toString()),
+                              backgroundColor: Theme.of(context)
+                                  .colorScheme
+                                  .error,
+                              textColor: Theme.of(context).colorScheme.onError,
+                            ),
+                          ),
+                      ],
+                    )
+                  else
+                    const SizedBox.shrink(),
+                  if (isSelectionActive)
+                    TvFocusRing(
+                      borderRadius: BorderRadius.circular(14),
+                      child: FloatingActionButton.small(
+                        heroTag: '${heroScope}_actions_fab',
+                        elevation: 6,
+                        highlightElevation: 8,
+                        backgroundColor: Theme.of(context).colorScheme.primary,
+                        foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                        onPressed: () {
+                          hapticSelection();
+                          openSelectionActionsSheet();
+                        },
+                        tooltip: null,
+                        child: Icon(
+                          Icons.checklist,
+                          size: 20,
+                          semanticLabel: plural('action', 2),
+                        ),
+                      ),
+                    )
+                  else
+                    TvFocusRing(
+                      borderRadius: BorderRadius.circular(14),
+                      child: FloatingActionButton.small(
+                        heroTag: '${heroScope}_view_options_fab',
                         elevation: 6,
                         highlightElevation: 8,
                         backgroundColor: Theme.of(context)
                             .colorScheme
-                            .primaryContainer,
+                            .surfaceContainerHighest,
                         foregroundColor: Theme.of(context)
                             .colorScheme
-                            .onPrimaryContainer,
+                            .onSurfaceVariant,
                         onPressed: () {
                           hapticSelection();
-                          runMassObtain();
+                          openViewOptionsSheet();
                         },
                         tooltip: null,
                         child: Icon(
-                          Icons.file_download_outlined,
+                          Icons.tune,
                           size: 20,
-                          semanticLabel: tr('installUpdateApps'),
+                          semanticLabel: tr('appsViewOptions'),
                         ),
                       ),
-                      if (pageUpdateCount > 0)
-                        Positioned(
-                          left: -4,
-                          bottom: -4,
-                          child: Badge(
-                            label: Text(pageUpdateCount.toString()),
-                            backgroundColor: Theme.of(context)
-                                .colorScheme
-                                .error,
-                            textColor: Theme.of(context).colorScheme.onError,
-                          ),
-                        ),
-                    ],
-                  )
-                else
-                  const SizedBox.shrink(),
-                if (isSelectionActive)
-                  FloatingActionButton.small(
-                    heroTag: '${heroScope}_actions_fab',
-                    elevation: 6,
-                    highlightElevation: 8,
-                    backgroundColor: Theme.of(context).colorScheme.primary,
-                    foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                    onPressed: () {
-                      hapticSelection();
-                      openSelectionActionsSheet();
-                    },
-                    tooltip: null,
-                    child: Icon(
-                      Icons.checklist,
-                      size: 20,
-                      semanticLabel: plural('action', 2),
                     ),
-                  )
-                else
-                  FloatingActionButton.small(
-                    heroTag: '${heroScope}_view_options_fab',
-                    elevation: 6,
-                    highlightElevation: 8,
-                    backgroundColor: Theme.of(context)
-                        .colorScheme
-                        .surfaceContainerHighest,
-                    foregroundColor: Theme.of(context)
-                        .colorScheme
-                        .onSurfaceVariant,
-                    onPressed: () {
-                      hapticSelection();
-                      openViewOptionsSheet();
-                    },
-                    tooltip: null,
-                    child: Icon(
-                      Icons.tune,
-                      size: 20,
-                      semanticLabel: tr('appsViewOptions'),
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -3789,6 +3800,18 @@ class AppsPageState extends State<AppsPage> {
     });
   }
 
+  bool Function()? _embeddedAppBackHandler;
+
+  void _registerEmbeddedAppBackHandler(bool Function() handler) {
+    _embeddedAppBackHandler = handler;
+  }
+
+  void _unregisterEmbeddedAppBackHandler(bool Function() handler) {
+    if (identical(_embeddedAppBackHandler, handler)) {
+      _embeddedAppBackHandler = null;
+    }
+  }
+
   /// Called by [_HomePageState] when the system back button is pressed while
   /// this tab is active. Returns true if the back event was consumed.
   bool handleBack() {
@@ -3800,6 +3823,7 @@ class AppsPageState extends State<AppsPage> {
       navKey.currentState!.pop();
       return true;
     }
+    if (_embeddedAppBackHandler?.call() == true) return true;
     if (ControllerNavigation.isFocusInsideContext(
       _detailsPaneKey.currentContext,
     )) {
@@ -7959,7 +7983,7 @@ class AppsPageState extends State<AppsPage> {
                                             ? (useFolderTabs ? 142.0 : 80.0)
                                             : ((showSplitPaneListFabs ||
                                                       showFolderListFabs)
-                                                  ? 52.0
+                                                  ? 72.0
                                                   : 0.0)),
                                   ),
                                   child: Align(
@@ -8156,7 +8180,7 @@ class AppsPageState extends State<AppsPage> {
                                           ? (useFolderTabs ? 142.0 : 80.0)
                                           : ((showSplitPaneListFabs ||
                                                     showFolderListFabs)
-                                                ? 52.0
+                                                ? 72.0
                                                 : 0.0)),
                                 ),
                               ),
@@ -8176,9 +8200,14 @@ class AppsPageState extends State<AppsPage> {
                                     12.0 +
                                     MediaQuery.paddingOf(context).bottom,
                               ),
-                              child: buildHorizontalFolderTabBar(
-                                context,
-                                blur: settingsProvider.progressiveBlurEnabled,
+                              child: ControllerBottomOverlay(
+                                child:
+                                    buildHorizontalFolderTabBar(
+                                      context,
+                                      blur: settingsProvider
+                                          .progressiveBlurEnabled,
+                                    ) ??
+                                    const SizedBox.shrink(),
                               ),
                             ),
                           ),
@@ -8789,6 +8818,10 @@ class AppsPageState extends State<AppsPage> {
                                             openInEditMode: openEdit,
                                             onEmbeddedBack: () =>
                                                 focusLastFocusedOrFirstAppEntry(),
+                                            onRegisterEmbeddedBackHandler:
+                                                _registerEmbeddedAppBackHandler,
+                                            onUnregisterEmbeddedBackHandler:
+                                                _unregisterEmbeddedAppBackHandler,
                                           ),
                                         );
                                       },
@@ -9867,11 +9900,48 @@ class AppsPageState extends State<AppsPage> {
           .length;
     }
 
+    String? focusedFolderId;
+    final Map<String, FocusNode> folderRowEditFocusNodes = <String, FocusNode>{};
+    StateSetter? activeSheetSetState;
+
+    bool moveFocusedFolderBy(int delta) {
+      final List<AppFolder> current = List<AppFolder>.from(
+        initialSettings.appFolders,
+      );
+      if (current.length < 2) return true;
+      final String? targetId = focusedFolderId;
+      if (targetId == null) return true;
+      final int oldIndex = current.indexWhere((AppFolder f) => f.id == targetId);
+      if (oldIndex < 0) return true;
+      final int newIndex = oldIndex + delta;
+      if (newIndex < 0 || newIndex >= current.length) return true;
+      hapticSelection();
+      final AppFolder moved = current.removeAt(oldIndex);
+      current.insert(newIndex, moved);
+      initialSettings.appFolders = current;
+      activeSheetSetState?.call(() {});
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final FocusNode? node = folderRowEditFocusNodes[targetId];
+        if (node != null && node.canRequestFocus) {
+          node.requestFocus();
+        }
+      });
+      return true;
+    }
+
+    final ControllerScopeCallbacks sheetControllerScope =
+        ControllerScopeCallbacks(
+          onShoulderLeft: () => moveFocusedFolderBy(-1),
+          onShoulderRight: () => moveFocusedFolderBy(1),
+        );
+    ControllerNavigation.pushScope(sheetControllerScope);
+
     try {
       await showAppModalSheet<void>(
         context: context,
         builder: (sheetCtx) => StatefulBuilder(
           builder: (sheetCtx, setSheetState) {
+            activeSheetSetState = setSheetState;
             final settingsProvider = sheetCtx.watch<SettingsProvider>();
             final folders = settingsProvider.appFolders;
 
@@ -9952,7 +10022,7 @@ class AppsPageState extends State<AppsPage> {
                     style: Theme.of(sheetCtx).textTheme.titleMedium,
                   ),
                 ),
-                // Editable, non-deletable Home tab entry.
+                // Editable, non-deletable Home tab entry (always pinned first).
                 Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -10155,250 +10225,333 @@ class AppsPageState extends State<AppsPage> {
                     child: Center(child: Text(tr('noFolders'))),
                   )
                 else
-                  ListView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: folders.length,
-                  itemBuilder: (_, index) {
-                    final folder = folders[index];
-                    final isEditing = editingFolder?.id == folder.id;
-                    final isPendingDelete =
-                        folderPendingDelete?.id == folder.id;
-                    return Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ListTile(
-                          contentPadding: const EdgeInsets.only(
-                            left: 16,
-                            right: 4,
-                          ),
-                          leading: AppCategoryIcon(
-                            iconId: folder.iconId,
-                            fallbackIcon: kDefaultFolderIcon,
-                            size: 24,
-                          ),
-                          title: Text(folder.name),
-                          subtitle: folder.isSmart
-                              ? _FolderSummaryLine(
-                                  values: _folderCriteriaValues(
-                                    folder.criteria!,
-                                    sourceNames,
-                                  ),
-                                )
-                              : null,
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 36,
-                                  minHeight: 36,
-                                ),
-                                iconSize: 22,
-                                icon: Icon(
-                                  isEditing
-                                      ? Icons.expand_less
-                                      : Icons.edit_outlined,
-                                ),
-                                tooltip: tr('editFolder'),
-                                onPressed: () {
-                                  hapticSelection();
-                                  FocusScope.of(sheetCtx).unfocus();
-                                  setSheetState(() {
-                                    editingFolder = isEditing ? null : folder;
-                                    creatingFolder = false;
-                                    newFolderInitialCriteria = null;
-                                    folderPendingDelete = null;
-                                  });
-                                },
-                              ),
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 36,
-                                  minHeight: 36,
-                                ),
-                                iconSize: 22,
-                                icon: const Icon(Icons.delete_outlined),
-                                tooltip: tr('deleteFolder'),
-                                onPressed: () {
-                                  hapticSelection();
-                                  FocusScope.of(sheetCtx).unfocus();
-                                  setSheetState(() {
-                                    folderPendingDelete = isPendingDelete
-                                        ? null
-                                        : folder;
-                                    editingFolder = null;
-                                    creatingFolder = false;
-                                    newFolderInitialCriteria = null;
-                                  });
-                                },
-                              ),
-                            ],
-                          ),
+                  ReorderableListView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    buildDefaultDragHandles: false,
+                    proxyDecorator:
+                        (Widget child, int index, Animation<double> animation) {
+                          return Material(
+                            elevation: 4,
+                            color: Theme.of(
+                              sheetCtx,
+                            ).colorScheme.surfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(14),
+                            clipBehavior: Clip.antiAlias,
+                            child: child,
+                          );
+                        },
+                    onReorderItem: (int oldIndex, int newIndex) {
+                      if (oldIndex == newIndex ||
+                          oldIndex < 0 ||
+                          newIndex < 0 ||
+                          oldIndex >= folders.length ||
+                          newIndex >= folders.length) {
+                        return;
+                      }
+                      hapticSelection();
+                      final List<AppFolder> reordered = List<AppFolder>.from(
+                        settingsProvider.appFolders,
+                      );
+                      final AppFolder moved = reordered.removeAt(oldIndex);
+                      reordered.insert(newIndex, moved);
+                      settingsProvider.appFolders = reordered;
+                    },
+                    itemCount: folders.length,
+                    itemBuilder: (_, index) {
+                      final folder = folders[index];
+                      final isEditing = editingFolder?.id == folder.id;
+                      final isPendingDelete =
+                          folderPendingDelete?.id == folder.id;
+                      final FocusNode editFocusNode = folderRowEditFocusNodes
+                          .putIfAbsent(folder.id, () => FocusNode());
+                      return Focus(
+                        key: ValueKey<String>(
+                          'manage-folder-item-${folder.id}',
                         ),
-                        SizedBox(
-                          width: double.infinity,
-                          child: AnimatedSize(
-                            duration: const Duration(milliseconds: 220),
-                            curve: Curves.easeInOutCubicEmphasized,
-                            alignment: Alignment.topCenter,
-                            child: isEditing
-                                ? Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      16,
-                                      4,
-                                      16,
-                                      16,
-                                    ),
-                                    child: _InlineFolderEditor(
-                                      key: ValueKey('edit-${folder.id}'),
-                                      existing: folder,
-                                      categoryColors:
-                                          settingsProvider.categories,
-                                      categoryIcons:
-                                          settingsProvider.categoryIcons,
-                                      sourceItems: sourceItems,
-                                      countCriteriaMatches:
-                                          countCriteriaMatches,
-                                      folderRuleMatchLabel:
-                                          _folderRuleMatchLabel,
-                                      onCancel: () {
+                        canRequestFocus: false,
+                        skipTraversal: true,
+                        onFocusChange: (bool hasFocus) {
+                          if (hasFocus) {
+                            focusedFolderId = folder.id;
+                          }
+                        },
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ListTile(
+                              contentPadding: const EdgeInsets.only(
+                                left: 16,
+                                right: 4,
+                              ),
+                              leading: AppCategoryIcon(
+                                iconId: folder.iconId,
+                                fallbackIcon: kDefaultFolderIcon,
+                                size: 24,
+                              ),
+                              title: Text(folder.name),
+                              subtitle: folder.isSmart
+                                  ? _FolderSummaryLine(
+                                      values: _folderCriteriaValues(
+                                        folder.criteria!,
+                                        sourceNames,
+                                      ),
+                                    )
+                                  : null,
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  TvFocusRing(
+                                    borderRadius: BorderRadius.circular(18),
+                                    child: IconButton(
+                                      focusNode: editFocusNode,
+                                      visualDensity: VisualDensity.compact,
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(
+                                        minWidth: 36,
+                                        minHeight: 36,
+                                      ),
+                                      iconSize: 22,
+                                      icon: Icon(
+                                        isEditing
+                                            ? Icons.expand_less
+                                            : Icons.edit_outlined,
+                                      ),
+                                      tooltip: tr('editFolder'),
+                                      onPressed: () {
+                                        hapticSelection();
                                         FocusScope.of(sheetCtx).unfocus();
                                         setSheetState(() {
-                                          editingFolder = null;
+                                          editingFolder = isEditing
+                                              ? null
+                                              : folder;
+                                          creatingFolder = false;
+                                          newFolderInitialCriteria = null;
+                                          folderPendingDelete = null;
                                         });
                                       },
-                                      onSave: (name, iconId, criteria) =>
-                                          saveFolder(
-                                            folder,
-                                            name,
-                                            iconId,
-                                            criteria,
+                                    ),
+                                  ),
+                                  TvFocusRing(
+                                    borderRadius: BorderRadius.circular(18),
+                                    child: IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(
+                                        minWidth: 36,
+                                        minHeight: 36,
+                                      ),
+                                      iconSize: 22,
+                                      icon: const Icon(Icons.delete_outlined),
+                                      tooltip: tr('deleteFolder'),
+                                      onPressed: () {
+                                        hapticSelection();
+                                        FocusScope.of(sheetCtx).unfocus();
+                                        setSheetState(() {
+                                          folderPendingDelete = isPendingDelete
+                                              ? null
+                                              : folder;
+                                          editingFolder = null;
+                                          creatingFolder = false;
+                                          newFolderInitialCriteria = null;
+                                        });
+                                      },
+                                    ),
+                                  ),
+                                  if (folders.length > 1)
+                                    ExcludeFocus(
+                                      child: ReorderableDragStartListener(
+                                        key: ValueKey<String>(
+                                          'folder-drag-handle-${folder.id}',
+                                        ),
+                                        index: index,
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 8,
                                           ),
-                                    ),
-                                  )
-                                : isPendingDelete
-                                ? Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      16,
-                                      4,
-                                      16,
-                                      16,
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        Text(
-                                          tr(
-                                            'deleteFolderConfirm',
-                                            namedArgs: {'name': folder.name},
+                                          child: Icon(
+                                            Icons.drag_handle_rounded,
+                                            size: 22,
+                                            color: Theme.of(
+                                              sheetCtx,
+                                            ).colorScheme.onSurfaceVariant,
                                           ),
                                         ),
-                                        const SizedBox(height: 12),
-                                        OverflowBar(
-                                          alignment: MainAxisAlignment.end,
-                                          spacing: 8,
-                                          children: [
-                                            TextButton(
-                                              onPressed: () {
-                                                setSheetState(() {
-                                                  folderPendingDelete = null;
-                                                });
-                                              },
-                                              child: Text(tr('cancel')),
-                                            ),
-                                            FilledButton(
-                                              onPressed: () {
-                                                unawaited(deleteFolder(folder));
-                                              },
-                                              style: FilledButton.styleFrom(
-                                                backgroundColor: Theme.of(
-                                                  sheetCtx,
-                                                ).colorScheme.error,
-                                                foregroundColor: Theme.of(
-                                                  sheetCtx,
-                                                ).colorScheme.onError,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            SizedBox(
+                              width: double.infinity,
+                              child: AnimatedSize(
+                                duration: const Duration(milliseconds: 220),
+                                curve: Curves.easeInOutCubicEmphasized,
+                                alignment: Alignment.topCenter,
+                                child: isEditing
+                                    ? Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          16,
+                                          4,
+                                          16,
+                                          16,
+                                        ),
+                                        child: _InlineFolderEditor(
+                                          key: ValueKey('edit-${folder.id}'),
+                                          existing: folder,
+                                          categoryColors:
+                                              settingsProvider.categories,
+                                          categoryIcons:
+                                              settingsProvider.categoryIcons,
+                                          sourceItems: sourceItems,
+                                          countCriteriaMatches:
+                                              countCriteriaMatches,
+                                          folderRuleMatchLabel:
+                                              _folderRuleMatchLabel,
+                                          onCancel: () {
+                                            FocusScope.of(sheetCtx).unfocus();
+                                            setSheetState(() {
+                                              editingFolder = null;
+                                            });
+                                          },
+                                          onSave: (name, iconId, criteria) =>
+                                              saveFolder(
+                                                folder,
+                                                name,
+                                                iconId,
+                                                criteria,
                                               ),
-                                              child: Text(tr('delete')),
+                                        ),
+                                      )
+                                    : isPendingDelete
+                                    ? Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          16,
+                                          4,
+                                          16,
+                                          16,
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            Text(
+                                              tr(
+                                                'deleteFolderConfirm',
+                                                namedArgs: {
+                                                  'name': folder.name,
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(height: 12),
+                                            OverflowBar(
+                                              alignment: MainAxisAlignment.end,
+                                              spacing: 8,
+                                              children: [
+                                                TextButton(
+                                                  onPressed: () {
+                                                    setSheetState(() {
+                                                      folderPendingDelete =
+                                                          null;
+                                                    });
+                                                  },
+                                                  child: Text(tr('cancel')),
+                                                ),
+                                                FilledButton(
+                                                  onPressed: () {
+                                                    unawaited(
+                                                      deleteFolder(folder),
+                                                    );
+                                                  },
+                                                  style: FilledButton.styleFrom(
+                                                    backgroundColor: Theme.of(
+                                                      sheetCtx,
+                                                    ).colorScheme.error,
+                                                    foregroundColor: Theme.of(
+                                                      sheetCtx,
+                                                    ).colorScheme.onError,
+                                                  ),
+                                                  child: Text(tr('delete')),
+                                                ),
+                                              ],
                                             ),
                                           ],
                                         ),
-                                      ],
-                                    ),
-                                  )
-                                : const SizedBox.shrink(),
-                          ),
+                                      )
+                                    : const SizedBox.shrink(),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    );
-                  },
-                ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    hapticSelection();
-                    final shouldExpand = !creatingFolder;
-                    FocusScope.of(sheetCtx).unfocus();
-                    setSheetState(() {
-                      creatingFolder = shouldExpand;
-                      newFolderInitialCriteria = null;
-                      editingHomeTab = false;
-                      editingFolder = null;
-                      folderPendingDelete = null;
-                    });
-                  },
-                  icon: Icon(
-                    creatingFolder
-                        ? Icons.expand_less
-                        : Icons.create_new_folder_outlined,
+                      );
+                    },
                   ),
-                  label: Text(tr('newFolder')),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      hapticSelection();
+                      final shouldExpand = !creatingFolder;
+                      FocusScope.of(sheetCtx).unfocus();
+                      setSheetState(() {
+                        creatingFolder = shouldExpand;
+                        newFolderInitialCriteria = null;
+                        editingHomeTab = false;
+                        editingFolder = null;
+                        folderPendingDelete = null;
+                      });
+                    },
+                    icon: Icon(
+                      creatingFolder
+                          ? Icons.expand_less
+                          : Icons.create_new_folder_outlined,
+                    ),
+                    label: Text(tr('newFolder')),
+                  ),
                 ),
-              ),
-              SizedBox(
-                width: double.infinity,
-                child: AnimatedSize(
-                  duration: const Duration(milliseconds: 220),
-                  curve: Curves.easeInOutCubicEmphasized,
-                  alignment: Alignment.topCenter,
-                  child: creatingFolder
-                      ? Padding(
-                          padding: const EdgeInsets.only(top: 12),
-                          child: _InlineFolderEditor(
-                            key: const ValueKey('new-folder'),
-                            initialCriteria: newFolderInitialCriteria,
-                            categoryColors: settingsProvider.categories,
-                            categoryIcons: settingsProvider.categoryIcons,
-                            sourceItems: sourceItems,
-                            countCriteriaMatches: countCriteriaMatches,
-                            folderRuleMatchLabel: _folderRuleMatchLabel,
-                            onCancel: () {
-                              FocusScope.of(sheetCtx).unfocus();
-                              setSheetState(() {
-                                creatingFolder = false;
-                                newFolderInitialCriteria = null;
-                              });
-                            },
-                            onSave: (name, iconId, criteria) =>
-                                saveFolder(null, name, iconId, criteria),
-                          ),
-                        )
-                      : const SizedBox.shrink(),
+                SizedBox(
+                  width: double.infinity,
+                  child: AnimatedSize(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeInOutCubicEmphasized,
+                    alignment: Alignment.topCenter,
+                    child: creatingFolder
+                        ? Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: _InlineFolderEditor(
+                              key: const ValueKey('new-folder'),
+                              initialCriteria: newFolderInitialCriteria,
+                              categoryColors: settingsProvider.categories,
+                              categoryIcons: settingsProvider.categoryIcons,
+                              sourceItems: sourceItems,
+                              countCriteriaMatches: countCriteriaMatches,
+                              folderRuleMatchLabel: _folderRuleMatchLabel,
+                              onCancel: () {
+                                FocusScope.of(sheetCtx).unfocus();
+                                setSheetState(() {
+                                  creatingFolder = false;
+                                  newFolderInitialCriteria = null;
+                                });
+                              },
+                              onSave: (name, iconId, criteria) =>
+                                  saveFolder(null, name, iconId, criteria),
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
                 ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
+              ],
+            );
+          },
+        ),
+      );
     } finally {
+      ControllerNavigation.popScope(sheetControllerScope);
+      for (final FocusNode node in folderRowEditFocusNodes.values) {
+        node.dispose();
+      }
       homeNameController.dispose();
     }
   }

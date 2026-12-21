@@ -130,14 +130,64 @@ class SettingsPageState extends State<SettingsPage> {
     rightPaneKey: _settingsRightPaneKey,
   );
   ControllerScopeCallbacks? _controllerScope;
+  FocusNode? _lastFocusedNode;
+
+  void _onSettingsFocusChanged() {
+    if (!mounted) return;
+    if (!ControllerNavigation.isContextVisibleOnScreen(context)) return;
+    final FocusNode? primary = FocusManager.instance.primaryFocus;
+    if (!ControllerNavigation.isValidVisibleFocusNode(primary)) return;
+    if (ControllerNavigation.isContextDescendantOf(primary!.context, context)) {
+      _lastFocusedNode = primary;
+    }
+  }
+
+  /// Restores focus to the last element focused in Settings during the current
+  /// app session, falling back to the top selectable element on first visit or
+  /// if the previous element is no longer visible.
+  bool restoreLastFocusOrFirst() {
+    if (!mounted) return false;
+    final FocusNode? remembered = _lastFocusedNode;
+    if (ControllerNavigation.isValidVisibleFocusNode(remembered) &&
+        ControllerNavigation.isContextDescendantOf(
+          remembered!.context,
+          context,
+        )) {
+      remembered.requestFocus();
+      return true;
+    }
+    final FocusNode? rightRemembered = _splitFocus.lastRightFocusNode;
+    if (ControllerNavigation.isValidVisibleFocusNode(rightRemembered) &&
+        ControllerNavigation.isContextDescendantOf(
+          rightRemembered!.context,
+          context,
+        )) {
+      rightRemembered.requestFocus();
+      return true;
+    }
+    final FocusNode? leftRemembered = _splitFocus.lastLeftFocusNode;
+    if (ControllerNavigation.isValidVisibleFocusNode(leftRemembered) &&
+        ControllerNavigation.isContextDescendantOf(
+          leftRemembered!.context,
+          context,
+        )) {
+      leftRemembered.requestFocus();
+      return true;
+    }
+    return ControllerNavigation.focusFirstInContext(context);
+  }
 
   @override
   void initState() {
     super.initState();
     _splitFocus.attach();
+    FocusManager.instance.addListener(_onSettingsFocusChanged);
     _controllerScope = ControllerScopeCallbacks(
       onBack: () {
         if (!mounted) return false;
+        if (!ControllerNavigation.isContextVisibleOnScreen(context)) {
+          return false;
+        }
         if (_splitFocus.isFocusInRightPane) {
           return _splitFocus.focusLastLeftOrTop();
         }
@@ -149,6 +199,7 @@ class SettingsPageState extends State<SettingsPage> {
 
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_onSettingsFocusChanged);
     if (_controllerScope != null) {
       ControllerNavigation.popScope(_controllerScope!);
       _controllerScope = null;

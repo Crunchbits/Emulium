@@ -12,6 +12,7 @@ import 'package:obtainium/app_sources/fdroid.dart';
 import 'package:obtainium/app_sources/github.dart';
 import 'package:obtainium/app_sources/izzyondroid.dart';
 import 'package:obtainium/components/rippling_wavy_progress/linear.dart';
+import 'package:obtainium/components/ui_widgets.dart' show TvFocusRing;
 import 'package:obtainium/custom_errors.dart';
 import 'package:obtainium/providers/apps_provider.dart';
 import 'package:obtainium/theme/app_dialog_theme.dart';
@@ -22,6 +23,8 @@ import 'package:obtainium/services/bulk_scan_cache.dart';
 import 'package:obtainium/services/store_icon_resolver.dart';
 import 'package:obtainium/store_source_icons.dart';
 import 'package:obtainium/theme/app_theme_accent.dart';
+import 'package:obtainium/utils/controller_navigation.dart'
+    show ControllerBottomOverlay;
 import 'package:provider/provider.dart';
 import 'package:flutter/gestures.dart';
 import 'package:obtainium/providers/settings_provider.dart';
@@ -1041,13 +1044,20 @@ class BulkAddWidgetState extends State<BulkAddWidget> {
               _bulkBottomActionHorizontalPadding,
               _bottomActionBottomPadding(),
             ),
-            child: Badge(
-              isLabelVisible: _selectedPackages.isNotEmpty,
-              label: Text('${_selectedPackages.length}'),
-              child: FloatingActionButton(
-                heroTag: 'bulkFindApps',
-                onPressed: _selectedPackages.isEmpty ? null : _startScanning,
-                child: const Icon(Icons.search_rounded),
+            child: ControllerBottomOverlay(
+              child: Badge(
+                isLabelVisible: _selectedPackages.isNotEmpty,
+                label: Text('${_selectedPackages.length}'),
+                child: TvFocusRing(
+                  borderRadius: BorderRadius.circular(18),
+                  child: FloatingActionButton(
+                    heroTag: 'bulkFindApps',
+                    onPressed: _selectedPackages.isEmpty
+                        ? null
+                        : _startScanning,
+                    child: const Icon(Icons.search_rounded),
+                  ),
+                ),
               ),
             ),
           ),
@@ -1732,55 +1742,63 @@ class BulkAddWidgetState extends State<BulkAddWidget> {
         _bulkBottomActionHorizontalPadding,
         _bottomActionBottomPadding(),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          if (showProgress) ...[
-            Expanded(child: _buildProgressPill()),
-            const SizedBox(width: 8),
-          ] else
-            const Spacer(),
-          showFabDone
-              ? FloatingActionButton.extended(
-                  heroTag: 'bulkResultsDone',
-                  onPressed: () {
-                    if (widget.standalone) {
-                      Navigator.pop(context);
-                    } else {
-                      widget.onComplete?.call();
-                    }
-                  },
-                  icon: const Icon(Icons.check_rounded),
-                  label: Text(tr('done')),
-                )
-              : _addingApps
-              ? FloatingActionButton.extended(
-                  heroTag: 'bulkResultsCancel',
-                  onPressed: () => setState(() => _addCancelRequested = true),
-                  backgroundColor: colorScheme.errorContainer,
-                  foregroundColor: colorScheme.onErrorContainer,
-                  icon: const Icon(Icons.stop_rounded),
-                  label: Text(tr('cancel')),
-                )
-              : FloatingActionButton.extended(
-                  heroTag: 'bulkResultsAdd',
-                  onPressed: selectedNewFoundCount == 0
-                      ? null
-                      : () {
-                          final List<BulkFoundApp> selectedToAdd = newFound
-                              .where(
-                                (BulkFoundApp a) => _selectedNewFoundPackages
-                                    .contains(a.info.packageName),
-                              )
-                              .toList();
-                          _addFoundApps(selectedToAdd);
-                        },
-                  icon: const Icon(Icons.save_rounded),
-                  label: Text(
-                    tr('addFoundApps', args: ['$selectedNewFoundCount']),
-                  ),
-                ),
-        ],
+      child: ControllerBottomOverlay(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (showProgress) ...[
+              Expanded(child: _buildProgressPill()),
+              const SizedBox(width: 8),
+            ] else
+              const Spacer(),
+            TvFocusRing(
+              borderRadius: BorderRadius.circular(18),
+              child: showFabDone
+                  ? FloatingActionButton.extended(
+                      heroTag: 'bulkResultsDone',
+                      onPressed: () {
+                        if (widget.standalone) {
+                          Navigator.pop(context);
+                        } else {
+                          widget.onComplete?.call();
+                        }
+                      },
+                      icon: const Icon(Icons.check_rounded),
+                      label: Text(tr('done')),
+                    )
+                  : _addingApps
+                  ? FloatingActionButton.extended(
+                      heroTag: 'bulkResultsCancel',
+                      onPressed: () =>
+                          setState(() => _addCancelRequested = true),
+                      backgroundColor: colorScheme.errorContainer,
+                      foregroundColor: colorScheme.onErrorContainer,
+                      icon: const Icon(Icons.stop_rounded),
+                      label: Text(tr('cancel')),
+                    )
+                  : FloatingActionButton.extended(
+                      heroTag: 'bulkResultsAdd',
+                      onPressed: selectedNewFoundCount == 0
+                          ? null
+                          : () {
+                              final List<BulkFoundApp> selectedToAdd = newFound
+                                  .where(
+                                    (BulkFoundApp a) =>
+                                        _selectedNewFoundPackages.contains(
+                                          a.info.packageName,
+                                        ),
+                                  )
+                                  .toList();
+                              _addFoundApps(selectedToAdd);
+                            },
+                      icon: const Icon(Icons.save_rounded),
+                      label: Text(
+                        tr('addFoundApps', args: ['$selectedNewFoundCount']),
+                      ),
+                    ),
+            ),
+          ],
+        ),
       ),
     );
 

@@ -1217,15 +1217,17 @@ class HomePageState extends State<HomePage> {
         ),
         child: Align(
           alignment: Alignment.bottomCenter,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (folderTabBar != null) ...[
-                folderTabBar,
-                const SizedBox(height: 8),
+          child: ControllerBottomOverlay(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (folderTabBar != null) ...[
+                  folderTabBar,
+                  const SizedBox(height: 8),
+                ],
+                FittedBox(fit: BoxFit.scaleDown, child: compositeRow),
               ],
-              FittedBox(fit: BoxFit.scaleDown, child: compositeRow),
-            ],
+            ),
           ),
         ),
       ),
@@ -1242,10 +1244,18 @@ class HomePageState extends State<HomePage> {
       }
       if (index == 0) {
         _appsPageState?.focusFirstAppEntry();
-      } else if (index >= 0 && index < _pageSlotKeys.length) {
-        ControllerNavigation.focusFirstInContext(
-          _pageSlotKeys[index].currentContext,
-        );
+      } else if (index >= 0 && index < pages.length) {
+        final Key? pageKey = pages[index].widget.key;
+        if (pageKey is GlobalKey<SettingsPageState>) {
+          if (pageKey.currentState?.restoreLastFocusOrFirst() == true) {
+            return;
+          }
+        }
+        if (index < _pageSlotKeys.length) {
+          ControllerNavigation.focusFirstInContext(
+            _pageSlotKeys[index].currentContext,
+          );
+        }
       }
     });
   }

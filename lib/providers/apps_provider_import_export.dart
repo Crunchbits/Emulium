@@ -854,15 +854,19 @@ extension AppsProviderImportExport on AppsProvider {
     final Map<String, String> backupIdToTargetId = {};
     final List<AppFolder> foldersToCreate = [];
     final Map<String, AppFolder> backupFolders = {};
+    final List<String> backupOrderedIds = [];
     final Map<String, String> backupFolderIdToName = {};
 
-    // Folders from the backup's own folder list.
+    // Folders from the backup's own folder list (in exported order).
     final dynamic backupFoldersRaw = settingsMap?['appFolders'];
     if (backupFoldersRaw is String) {
       try {
         final list = jsonDecode(backupFoldersRaw) as List<dynamic>;
         for (final e in list) {
           final folder = AppFolder.fromJson(e as Map<String, dynamic>);
+          if (!backupFolders.containsKey(folder.id)) {
+            backupOrderedIds.add(folder.id);
+          }
           backupFolders[folder.id] = folder;
           backupFolderIdToName[folder.id] = folder.name;
         }
@@ -909,9 +913,47 @@ extension AppsProviderImportExport on AppsProvider {
         backupIdToTargetId[backupId] = backupId;
       }
     });
-    if (foldersToCreate.isNotEmpty || foldersUpdated) {
-      existingFolders.addAll(foldersToCreate);
-      settingsProvider.appFolders = existingFolders;
+
+    final List<AppFolder> combinedFolders = <AppFolder>[
+      ...existingFolders,
+      ...foldersToCreate,
+    ];
+    List<AppFolder> finalFolders = combinedFolders;
+    bool orderChanged = false;
+    // When settings are imported, align matching + new folders to the backup's
+    // saved tab order and keep any extra local-only folders at the end.
+    if (backupOrderedIds.isNotEmpty && combinedFolders.isNotEmpty) {
+      final Map<String, AppFolder> byTargetId = <String, AppFolder>{
+        for (final AppFolder f in combinedFolders) f.id: f,
+      };
+      final List<AppFolder> reordered = <AppFolder>[];
+      final Set<String> placedIds = <String>{};
+      for (final String backupId in backupOrderedIds) {
+        final String? targetId = backupIdToTargetId[backupId];
+        if (targetId == null || !placedIds.add(targetId)) continue;
+        final AppFolder? folder = byTargetId[targetId];
+        if (folder != null) {
+          reordered.add(folder);
+        }
+      }
+      for (final AppFolder folder in combinedFolders) {
+        if (placedIds.add(folder.id)) {
+          reordered.add(folder);
+        }
+      }
+      if (reordered.length == existingFolders.length) {
+        for (int i = 0; i < reordered.length; i++) {
+          if (reordered[i].id != existingFolders[i].id) {
+            orderChanged = true;
+            break;
+          }
+        }
+      }
+      finalFolders = reordered;
+    }
+
+    if (foldersToCreate.isNotEmpty || foldersUpdated || orderChanged) {
+      settingsProvider.appFolders = finalFolders;
     }
 
     // Resolve a backup folder ID to its target ID, or null if it maps to no

@@ -927,6 +927,8 @@ class AppPage extends StatefulWidget {
     this.appsListHeroFolderId,
     this.isEmbedded = false,
     this.onEmbeddedBack,
+    this.onRegisterEmbeddedBackHandler,
+    this.onUnregisterEmbeddedBackHandler,
   });
 
   final String appId;
@@ -943,6 +945,12 @@ class AppPage extends StatefulWidget {
   /// Called when Back is pressed while focus is inside an embedded split-screen
   /// [AppPage], returning focus to the first entry in the Apps list.
   final VoidCallback? onEmbeddedBack;
+
+  /// Registers/unregisters a handler so the host split-pane [AppsPage] can
+  /// delegate system Back while this embedded [AppPage] is in edit mode or
+  /// navigating in-app webview history.
+  final void Function(bool Function() handler)? onRegisterEmbeddedBackHandler;
+  final void Function(bool Function() handler)? onUnregisterEmbeddedBackHandler;
 
   @override
   State<AppPage> createState() => _AppPageState();
@@ -1301,8 +1309,123 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
     return true;
   }
 
+  bool _hasModalAbovePage() {
+    if (!mounted) return true;
+    final ModalRoute<dynamic>? localRoute = ModalRoute.of(context);
+    if (localRoute != null && !localRoute.isCurrent) return true;
+    if (widget.isEmbedded) {
+      final NavigatorState? rootNav = Navigator.maybeOf(
+        context,
+        rootNavigator: true,
+      );
+      if (rootNav != null && rootNav.canPop()) return true;
+    }
+    return false;
+  }
+
+  void _scheduleFocusDetailsTopIfControllerActive() {
+    if (!ControllerNavigation.focusHighlightActive.value) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !ControllerNavigation.focusHighlightActive.value) return;
+      ControllerNavigation.focusFirstInContext(context);
+    });
+  }
+
+  bool handleEmbeddedSystemBack() {
+    if (!mounted) return false;
+    if (_webViewCanGoBack) {
+      unawaited(_handleSourceWebpageBack(context));
+      return true;
+    }
+    if (_editMode) {
+      unawaited(_handleEditBackOrCancelFromController());
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> _handleEditBackOrCancelFromController() async {
+    if (!mounted || !_editMode || updating) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final AppsProvider appsProvider = context.read<AppsProvider>();
+    final AppInMemory? freshApp = appsProvider.apps[widget.appId];
+    final ThemeData dialogTheme = _cachedPageTheme ?? Theme.of(context);
+    if (!_isEditDirty(freshApp)) {
+      if (!widget.isEmbedded && widget.openInEditMode && mounted) {
+        Navigator.of(context).pop();
+      } else {
+        _exitEditWithoutSaving(refocusDetailsTop: true);
+      }
+      return;
+    }
+    final _UnsavedAction? action = await _showUnsavedChangesDialog(
+      context,
+      dialogTheme,
+      canSave: !updating && freshApp?.downloadProgress == null,
+    );
+    if (!mounted || freshApp == null) return;
+    switch (action) {
+      case _UnsavedAction.discard:
+        _exitEditWithoutSaving(refocusDetailsTop: true);
+        if (!widget.isEmbedded && widget.openInEditMode && mounted) {
+          Navigator.of(context).pop();
+        }
+        break;
+      case _UnsavedAction.saveAndExit:
+        if (freshApp.downloadProgress != null || updating) break;
+        final bool saved = await _saveEdit(freshApp, appsProvider);
+        if (!mounted) break;
+        if (saved && !widget.isEmbedded && widget.openInEditMode) {
+          Navigator.of(context).pop();
+        } else if (saved) {
+          _scheduleFocusDetailsTopIfControllerActive();
+        }
+        break;
+      case _UnsavedAction.keepEditing:
+      default:
+        break;
+    }
+  }
+
+  bool saveOrCloseEditFromController() {
+    if (!mounted || !_editMode) return false;
+    if (updating) return true;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final AppsProvider appsProvider = context.read<AppsProvider>();
+    final AppInMemory? freshApp = appsProvider.apps[widget.appId];
+    if (freshApp == null) return true;
+    if (!_isEditDirty(freshApp)) {
+      if (!widget.isEmbedded && widget.openInEditMode) {
+        Navigator.of(context).pop();
+      } else {
+        _exitEditWithoutSaving(refocusDetailsTop: true);
+      }
+      return true;
+    }
+    if (freshApp.downloadProgress != null) return true;
+    unawaited(_saveEditAndNotifyFromController(freshApp, appsProvider));
+    return true;
+  }
+
+  Future<void> _saveEditAndNotifyFromController(
+    AppInMemory freshApp,
+    AppsProvider appsProvider,
+  ) async {
+    final bool saved = await _saveEdit(freshApp, appsProvider);
+    if (!saved || !mounted) return;
+    showAppToast(tr('saved'), context: context);
+    if (!widget.isEmbedded && widget.openInEditMode) {
+      Navigator.of(context).pop();
+    } else {
+      _scheduleFocusDetailsTopIfControllerActive();
+    }
+  }
+
   @override
   void dispose() {
+    if (widget.isEmbedded) {
+      widget.onUnregisterEmbeddedBackHandler?.call(handleEmbeddedSystemBack);
+    }
     if (_controllerScope != null) {
       ControllerNavigation.popScope(_controllerScope!);
       _controllerScope = null;
@@ -1381,11 +1504,14 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
     return false;
   }
 
-  void _exitEditWithoutSaving() {
+  void _exitEditWithoutSaving({bool refocusDetailsTop = false}) {
     _clearEditIconStaging();
     setState(() => _editMode = false);
     if (_appPageScrollController.hasClients) {
       _appPageScrollController.jumpTo(0);
+    }
+    if (refocusDetailsTop) {
+      _scheduleFocusDetailsTopIfControllerActive();
     }
   }
 
@@ -1441,7 +1567,7 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
   ) async {
     if (updating) return;
     if (!_isEditDirty(appData)) {
-      _exitEditWithoutSaving();
+      _exitEditWithoutSaving(refocusDetailsTop: true);
       return;
     }
     final _UnsavedAction? action = await _showUnsavedChangesDialog(
@@ -1454,7 +1580,7 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
 
     switch (action) {
       case _UnsavedAction.discard:
-        _exitEditWithoutSaving();
+        _exitEditWithoutSaving(refocusDetailsTop: true);
         break;
       case _UnsavedAction.saveAndExit:
         if (appData.downloadProgress != null || updating) {
@@ -1464,7 +1590,10 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
           actionContext,
           listen: false,
         );
-        await _saveEdit(appData, appsProvider);
+        final bool saved = await _saveEdit(appData, appsProvider);
+        if (saved && mounted) {
+          _scheduleFocusDetailsTopIfControllerActive();
+        }
         break;
       case _UnsavedAction.keepEditing:
       default:
@@ -1489,52 +1618,60 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
         colorScheme.surfaceContainerHighest;
     return _MeasureSize(
       onChange: _handleEditModeFloatingActionButtonsSizeChanged,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          FloatingActionButton.small(
-            heroTag: 'app_page_edit_cancel',
-            tooltip: widget.isEmbedded ? null : tr('cancel'),
-            onPressed: updating
-                ? null
-                : () => _onCancelEditPressed(
-                    themeContext,
-                    appData,
-                    pageThemeForDialogs,
-                  ),
-            child: const Icon(Icons.close),
-          ),
-          const SizedBox(height: 12),
-          ListenableBuilder(
-            listenable: Listenable.merge([
-              _nameController,
-              _authorController,
-              _urlController,
-              _packageController,
-              _notesController,
-            ]),
-            builder: (BuildContext context, Widget? child) {
-              final bool canSave =
-                  appData.downloadProgress == null &&
-                  !updating &&
-                  _isEditDirty(appData);
-              return FloatingActionButton(
-                heroTag: 'app_page_edit_save',
-                tooltip: widget.isEmbedded ? null : tr('save'),
-                backgroundColor: canSave ? null : disabledSaveFabColor,
-                foregroundColor: canSave
+      child: ControllerBottomOverlay(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            TvFocusRing(
+              borderRadius: BorderRadius.circular(14),
+              child: FloatingActionButton.small(
+                heroTag: 'app_page_edit_cancel',
+                tooltip: widget.isEmbedded ? null : tr('cancel'),
+                onPressed: updating
                     ? null
-                    : colorScheme.onSurface.withValues(alpha: 0.48),
-                elevation: canSave ? null : 0,
-                onPressed: canSave
-                    ? () => _saveEdit(appData, appsProvider)
-                    : null,
-                child: const Icon(Icons.check),
-              );
-            },
-          ),
-        ],
+                    : () => _onCancelEditPressed(
+                        themeContext,
+                        appData,
+                        pageThemeForDialogs,
+                      ),
+                child: const Icon(Icons.close),
+              ),
+            ),
+            const SizedBox(height: 12),
+            ListenableBuilder(
+              listenable: Listenable.merge([
+                _nameController,
+                _authorController,
+                _urlController,
+                _packageController,
+                _notesController,
+              ]),
+              builder: (BuildContext context, Widget? child) {
+                final bool canSave =
+                    appData.downloadProgress == null &&
+                    !updating &&
+                    _isEditDirty(appData);
+                return TvFocusRing(
+                  borderRadius: BorderRadius.circular(18),
+                  child: FloatingActionButton(
+                    heroTag: 'app_page_edit_save',
+                    tooltip: widget.isEmbedded ? null : tr('save'),
+                    backgroundColor: canSave ? null : disabledSaveFabColor,
+                    foregroundColor: canSave
+                        ? null
+                        : colorScheme.onSurface.withValues(alpha: 0.48),
+                    elevation: canSave ? null : 0,
+                    onPressed: canSave
+                        ? () => _saveEdit(appData, appsProvider)
+                        : null,
+                    child: const Icon(Icons.check),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1571,8 +1708,8 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> _saveEdit(AppInMemory appData, AppsProvider appsProvider) async {
-    if (appData.downloadProgress != null || updating) return;
+  Future<bool> _saveEdit(AppInMemory appData, AppsProvider appsProvider) async {
+    if (appData.downloadProgress != null || updating) return false;
     App updatedApp =
         appsProvider.apps[widget.appId]?.app.deepCopy() ??
         appData.app.deepCopy();
@@ -1593,7 +1730,7 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
     final String newId = _packageController.text.trim();
     if (newId.isEmpty) {
       _showPageError(ObtainiumError(tr('invalidAndroidPackageId')));
-      return;
+      return false;
     }
     final bool packageIdChanged = newId != updatedApp.id;
     if (packageIdChanged) {
@@ -1607,7 +1744,7 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
       );
       if (sameStoreListing != null) {
         _showPageError(appAlreadyAddedError(sameStoreListing));
-        return;
+        return false;
       }
     }
     updatedApp = updatedApp.copyWith(categories: _editCategories);
@@ -1641,7 +1778,7 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
             title: tr('errorChangingIcon'),
           );
         }
-        return;
+        return false;
       }
     }
 
@@ -1660,7 +1797,7 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
       if (mounted) {
         _showPageError(error);
       }
-      return;
+      return false;
     }
     if (mounted) {
       _clearEditIconStaging();
@@ -1692,13 +1829,14 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
             ),
           );
         }
-        return;
+        return true;
       }
       setState(() => _editMode = false);
       if (_appPageScrollController.hasClients) {
         _appPageScrollController.jumpTo(0);
       }
     }
+    return true;
   }
 
   Future<void> _pickEditIcon(AppsProvider appsProvider) async {
@@ -2444,32 +2582,80 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (!widget.isEmbedded) {
-      _controllerScope = ControllerScopeCallbacks(
-        onEdit: startEditFromController,
-        onStartAction: openOrInstallFromController,
-      );
-      ControllerNavigation.pushScope(_controllerScope!);
-    } else if (widget.onEmbeddedBack != null) {
-      _controllerScope = ControllerScopeCallbacks(
-        onBack: () {
-          if (!mounted) return false;
-          if (!ControllerNavigation.isFocusInsideContext(context)) {
-            return false;
-          }
-          if (_webViewCanGoBack) {
-            unawaited(_handleSourceWebpageBack(context));
-            return true;
-          }
-          if (_editMode) {
-            return false;
-          }
+    if (widget.isEmbedded) {
+      widget.onRegisterEmbeddedBackHandler?.call(handleEmbeddedSystemBack);
+    }
+    _controllerScope = ControllerScopeCallbacks(
+      onEdit: () {
+        if (!mounted || _hasModalAbovePage()) return false;
+        if (widget.isEmbedded &&
+            !ControllerNavigation.isContextVisibleOnScreen(context)) {
+          return false;
+        }
+        if (_editMode) {
+          unawaited(_handleEditBackOrCancelFromController());
+          return true;
+        }
+        if (widget.isEmbedded &&
+            !ControllerNavigation.isFocusInsideContext(context)) {
+          return false;
+        }
+        return startEditFromController();
+      },
+      onStartAction: () {
+        if (!mounted || _hasModalAbovePage()) return false;
+        if (widget.isEmbedded &&
+            !ControllerNavigation.isContextVisibleOnScreen(context)) {
+          return false;
+        }
+        if (_editMode) {
+          return saveOrCloseEditFromController();
+        }
+        if (widget.isEmbedded &&
+            !ControllerNavigation.isFocusInsideContext(context)) {
+          return false;
+        }
+        return openOrInstallFromController();
+      },
+      onStartWhileTyping: () {
+        if (!mounted || _hasModalAbovePage()) return false;
+        if (widget.isEmbedded &&
+            !ControllerNavigation.isContextVisibleOnScreen(context)) {
+          return false;
+        }
+        if (_editMode) {
+          return saveOrCloseEditFromController();
+        }
+        return false;
+      },
+      onBack: () {
+        if (!mounted || _hasModalAbovePage()) return false;
+        if (widget.isEmbedded &&
+            !ControllerNavigation.isContextVisibleOnScreen(context)) {
+          return false;
+        }
+        if (_editMode) {
+          unawaited(_handleEditBackOrCancelFromController());
+          return true;
+        }
+        if (!widget.isEmbedded) {
+          return false;
+        }
+        if (!ControllerNavigation.isFocusInsideContext(context)) {
+          return false;
+        }
+        if (_webViewCanGoBack) {
+          unawaited(_handleSourceWebpageBack(context));
+          return true;
+        }
+        if (widget.onEmbeddedBack != null) {
           widget.onEmbeddedBack!();
           return true;
-        },
-      );
-      ControllerNavigation.pushScope(_controllerScope!);
-    }
+        }
+        return false;
+      },
+    );
+    ControllerNavigation.pushScope(_controllerScope!);
     unawaited(_refreshUses24HourFormat());
     unawaited(_refreshDowngradeModuleInstalled());
     // Cached per Android package, which is not the listing key once a package
@@ -3928,6 +4114,7 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
         vertical: 14,
       );
       const Size expressiveMinimumSize = Size(48, 52);
+      const Size expressiveMaximumSize = Size(double.infinity, 52);
       final App? appForMenuCheck = app?.app;
       final bool isWebLink =
           appForMenuCheck != null && isWebLinkApp(appForMenuCheck);
@@ -3941,32 +4128,32 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
           (appHasActionableUpdate(appForMenuCheck) ||
               versionOrderUncertainUpdate(appForMenuCheck) ||
               isSkipActiveForCurrentLatest(appForMenuCheck));
-      final RoundedRectangleBorder expressiveShape = RoundedRectangleBorder(
-        borderRadius: hasSkipOverflowMenu
-            ? const BorderRadiusDirectional.horizontal(
-                start: Radius.circular(expressiveRadius),
-                end: Radius.circular(8),
-              )
-            : BorderRadius.circular(expressiveRadius),
-      );
-      const Size expressiveMaximumSize = Size(double.infinity, 52);
-      final ButtonStyle expressiveFilled = FilledButton.styleFrom(
-        minimumSize: expressiveMinimumSize,
-        maximumSize: expressiveMaximumSize,
-        padding: expressivePadding,
-        shape: expressiveShape,
-        elevation: 1,
-        shadowColor: actionTheme.colorScheme.shadow,
-        backgroundColor: actionTheme.colorScheme.primary,
-        foregroundColor: actionTheme.colorScheme.onPrimary,
-        disabledBackgroundColor: actionTheme.colorScheme.onSurface.withAlpha(
-          31,
-        ),
-        disabledForegroundColor: actionTheme.colorScheme.onSurface.withAlpha(
-          97,
-        ),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      );
+      ButtonStyle buildExpressiveFilled({required bool withOverflowMenu}) {
+        return FilledButton.styleFrom(
+          minimumSize: expressiveMinimumSize,
+          maximumSize: expressiveMaximumSize,
+          padding: expressivePadding,
+          shape: RoundedRectangleBorder(
+            borderRadius: withOverflowMenu
+                ? const BorderRadiusDirectional.horizontal(
+                    start: Radius.circular(expressiveRadius),
+                    end: Radius.circular(8),
+                  )
+                : BorderRadius.circular(expressiveRadius),
+          ),
+          elevation: 1,
+          shadowColor: actionTheme.colorScheme.shadow,
+          backgroundColor: actionTheme.colorScheme.primary,
+          foregroundColor: actionTheme.colorScheme.onPrimary,
+          disabledBackgroundColor: actionTheme.colorScheme.onSurface.withAlpha(
+            31,
+          ),
+          disabledForegroundColor: actionTheme.colorScheme.onSurface.withAlpha(
+            97,
+          ),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        );
+      }
 
       if (_editMode) {
         return const SizedBox.shrink();
@@ -3991,7 +4178,7 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
           borderRadius: BorderRadius.circular(expressiveRadius),
           child: FilledButton(
             key: const ValueKey<String>('app_detail_view_link_button'),
-            style: expressiveFilled,
+            style: buildExpressiveFilled(withOverflowMenu: false),
             onPressed: targetUrl.isEmpty
                 ? null
                 : () {
@@ -4245,11 +4432,23 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
       // the source reports it ("Reinstall · 40 MB").
       final String reinstallLabel = sizeAnnotated(tr('reinstall'));
 
-      Widget wrapPrimaryBarWithSkip(Widget primaryBar) {
+      Widget wrapPrimaryBarWithSkip(
+        Widget primaryBar, {
+        String? extraOverflowValue,
+        String? extraOverflowLabel,
+        IconData? extraOverflowIcon,
+        bool extraOverflowEnabled = true,
+        VoidCallback? onExtraOverflowSelected,
+      }) {
         final App? appForSkip = app?.app;
         final bool showOpenButton =
             app != null && app.app.installedVersion != null;
         final bool showSkipToggle = hasSkipOverflowMenu && appForSkip != null;
+        final bool hasExtraOverflowAction =
+            extraOverflowValue != null &&
+            extraOverflowLabel != null &&
+            onExtraOverflowSelected != null;
+        final bool showOverflowMenu = showSkipToggle || hasExtraOverflowAction;
 
         Future<void> toggleSkipVersion() async {
           if (app == null) return;
@@ -4286,15 +4485,18 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
         );
 
         Widget primarySection = primaryBar;
-        if (showSkipToggle) {
-          final bool menuEnabled = !actionBlocked;
+        if (showOverflowMenu) {
+          final bool menuEnabled =
+              (showSkipToggle && !actionBlocked) ||
+              (hasExtraOverflowAction && extraOverflowEnabled);
           final Color menuBg = menuEnabled
               ? actionTheme.colorScheme.primary
               : actionTheme.colorScheme.onSurface.withAlpha(31);
           final Color menuFg = menuEnabled
               ? actionTheme.colorScheme.onPrimary
               : actionTheme.colorScheme.onSurface.withAlpha(97);
-          final bool isSkipped = isSkipActiveForCurrentLatest(appForSkip);
+          final bool isSkipped =
+              appForSkip != null && isSkipActiveForCurrentLatest(appForSkip);
           primarySection = Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -4337,31 +4539,52 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
                       onSelected: (String value) {
                         if (value == 'toggle_skip') {
                           unawaited(toggleSkipVersion());
+                        } else if (hasExtraOverflowAction &&
+                            value == extraOverflowValue) {
+                          onExtraOverflowSelected();
                         }
                       },
                       itemBuilder: (BuildContext menuContext) => [
-                        PopupMenuItem<String>(
-                          value: 'toggle_skip',
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                isSkipped
-                                    ? Icons.undo_rounded
-                                    : Icons.skip_next_rounded,
-                                size: 20,
-                              ),
-                              const SizedBox(width: 12),
-                              Flexible(
-                                child: Text(
-                                  isSkipped
-                                      ? tr('unskipVersion')
-                                      : tr('skipVersion'),
+                        if (hasExtraOverflowAction)
+                          PopupMenuItem<String>(
+                            value: extraOverflowValue,
+                            enabled: extraOverflowEnabled,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  extraOverflowIcon ?? Icons.done_all_rounded,
+                                  size: 20,
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 12),
+                                Flexible(child: Text(extraOverflowLabel)),
+                              ],
+                            ),
                           ),
-                        ),
+                        if (showSkipToggle)
+                          PopupMenuItem<String>(
+                            value: 'toggle_skip',
+                            enabled: !actionBlocked,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  isSkipped
+                                      ? Icons.undo_rounded
+                                      : Icons.skip_next_rounded,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 12),
+                                Flexible(
+                                  child: Text(
+                                    isSkipped
+                                        ? tr('unskipVersion')
+                                        : tr('skipVersion'),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -4376,7 +4599,7 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
           );
         }
 
-        if (!showOpenButton && !showSkipToggle) {
+        if (!showOpenButton && !showOverflowMenu) {
           return primarySection;
         }
 
@@ -4460,163 +4683,92 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
       }
 
       if (hasResetStatus) {
-        const double dualButtonBarHeight = 52;
         final bool markUpdatedActionBlocked =
             updating || app.downloadProgress != null;
         return wrapPrimaryBarWithSkip(
-          SizedBox(
-            height: dualButtonBarHeight,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: FilledButton(
-                    style: expressiveFilled,
-                    onPressed: installActionBlocked
-                        ? null
-                        : runInstallOrMarkUpdated,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.center,
-                      child: Text(
-                        installLabel,
-                        maxLines: 1,
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton(
-                    style: expressiveFilled,
-                    onPressed: markUpdatedActionBlocked
-                        ? null
-                        : showMarkUpdatedDialog,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.center,
-                      child: Text(
-                        tr('markUpdated'),
-                        maxLines: 1,
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+          FilledButton(
+            style: buildExpressiveFilled(withOverflowMenu: true),
+            onPressed: installActionBlocked ? null : runInstallOrMarkUpdated,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.center,
+              child: Text(
+                installLabel,
+                maxLines: 1,
+                textAlign: TextAlign.center,
+              ),
             ),
           ),
+          extraOverflowValue: 'mark_updated',
+          extraOverflowLabel: tr('markUpdated'),
+          extraOverflowIcon: Icons.done_all_rounded,
+          extraOverflowEnabled: !markUpdatedActionBlocked,
+          onExtraOverflowSelected: () {
+            unawaited(showMarkUpdatedDialog());
+          },
         );
       }
 
       if (trackOnlyHasVersionUpdate) {
-        // Outer Row is in a Column with unbounded max height. A nested Row of
-        // two horizontal Expanded children + stretch can get infinite cross-axis
-        // extent and break layout (blank page). Fixed height bounds the inner Row.
-        const double dualButtonBarHeight = 52;
         return wrapPrimaryBarWithSkip(
-          SizedBox(
-            height: dualButtonBarHeight,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: FilledButton(
-                    style: expressiveFilled,
-                    onPressed: installActionBlocked || skipActive
-                        ? null
-                        : openTrackOnlyReleasePage,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.center,
-                      child: Text(
-                        updateLabel,
-                        maxLines: 1,
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton(
-                    style: expressiveFilled,
-                    onPressed: installActionBlocked
-                        ? null
-                        : runInstallOrMarkUpdated,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.center,
-                      child: Text(
-                        tr('markUpdated'),
-                        maxLines: 1,
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+          FilledButton(
+            style: buildExpressiveFilled(withOverflowMenu: true),
+            onPressed: installActionBlocked || skipActive
+                ? null
+                : openTrackOnlyReleasePage,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.center,
+              child: Text(
+                updateLabel,
+                maxLines: 1,
+                textAlign: TextAlign.center,
+              ),
             ),
           ),
+          extraOverflowValue: 'mark_updated',
+          extraOverflowLabel: tr('markUpdated'),
+          extraOverflowIcon: Icons.done_all_rounded,
+          extraOverflowEnabled: !installActionBlocked,
+          onExtraOverflowSelected: () {
+            unawaited(runInstallOrMarkUpdated());
+          },
         );
       }
 
       if (nonStandardVersionBehind && !uncertainOnly) {
-        const double dualButtonBarHeight = 52;
         final bool markUpdatedActionBlocked =
             updating || app.downloadProgress != null;
         return wrapPrimaryBarWithSkip(
-          SizedBox(
-            height: dualButtonBarHeight,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: FilledButton(
-                    style: expressiveFilled,
-                    onPressed: installActionBlocked || skipActive
-                        ? null
-                        : runInstallOrMarkUpdated,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.center,
-                      child: Text(
-                        updateLabel,
-                        maxLines: 1,
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton(
-                    style: expressiveFilled,
-                    onPressed: markUpdatedActionBlocked
-                        ? null
-                        : showMarkUpdatedDialog,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.center,
-                      child: Text(
-                        tr('markUpdated'),
-                        maxLines: 1,
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+          FilledButton(
+            style: buildExpressiveFilled(withOverflowMenu: true),
+            onPressed: installActionBlocked || skipActive
+                ? null
+                : runInstallOrMarkUpdated,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.center,
+              child: Text(
+                updateLabel,
+                maxLines: 1,
+                textAlign: TextAlign.center,
+              ),
             ),
           ),
+          extraOverflowValue: 'mark_updated',
+          extraOverflowLabel: tr('markUpdated'),
+          extraOverflowIcon: Icons.done_all_rounded,
+          extraOverflowEnabled: !markUpdatedActionBlocked,
+          onExtraOverflowSelected: () {
+            unawaited(showMarkUpdatedDialog());
+          },
         );
       }
 
       if (nonStandardVersionBehind && uncertainOnly) {
         return wrapPrimaryBarWithSkip(
           FilledButton(
-            style: expressiveFilled,
+            style: buildExpressiveFilled(withOverflowMenu: hasSkipOverflowMenu),
             onPressed: installActionBlocked || skipActive
                 ? null
                 : runInstallOrMarkUpdated,
@@ -4637,56 +4789,32 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
       // user's own mark, so nothing notices a by-hand downgrade unless they
       // record it. With a readable package the device version is picked up.
       if (offersDowngrade && trackOnly && app.installedInfo == null) {
-        const double dualButtonBarHeight = 52;
         return wrapPrimaryBarWithSkip(
-          SizedBox(
-            height: dualButtonBarHeight,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: FilledButton(
-                    style: expressiveFilled,
-                    onPressed: installActionBlocked
-                        ? null
-                        : openTrackOnlyReleasePage,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.center,
-                      child: Text(
-                        downgradeLabel,
-                        maxLines: 1,
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton(
-                    style: expressiveFilled,
-                    onPressed: installActionBlocked
-                        ? null
-                        : markTrackOnlyDowngradedByHand,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.center,
-                      child: Text(
-                        tr('markDowngraded'),
-                        maxLines: 1,
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+          FilledButton(
+            style: buildExpressiveFilled(withOverflowMenu: true),
+            onPressed: installActionBlocked ? null : openTrackOnlyReleasePage,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.center,
+              child: Text(
+                downgradeLabel,
+                maxLines: 1,
+                textAlign: TextAlign.center,
+              ),
             ),
           ),
+          extraOverflowValue: 'mark_downgraded',
+          extraOverflowLabel: tr('markDowngraded'),
+          extraOverflowIcon: Icons.done_all_rounded,
+          extraOverflowEnabled: !installActionBlocked,
+          onExtraOverflowSelected: () {
+            unawaited(markTrackOnlyDowngradedByHand());
+          },
         );
       }
 
       final Widget singlePrimaryButton = FilledButton(
-        style: expressiveFilled,
+        style: buildExpressiveFilled(withOverflowMenu: hasSkipOverflowMenu),
         onPressed: showReinstall
             ? runInstallOrMarkUpdated
             : primaryActionEnabled
@@ -6624,7 +6752,14 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
                 return Row(
                   children: [
                     for (final Widget actionWidget in bottomBarActions)
-                      Expanded(child: Center(child: actionWidget)),
+                      Expanded(
+                        child: Center(
+                          child: TvFocusRing(
+                            borderRadius: BorderRadius.circular(20),
+                            child: actionWidget,
+                          ),
+                        ),
+                      ),
                   ],
                 );
               },
@@ -6946,9 +7081,7 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
                       left: 0,
                       right: 0,
                       bottom: 0,
-                      child: _ScrollLinkedAppPageFooter(
-                        key: ValueKey<bool>(_editMode),
-                        scrollController: _appPageScrollController,
+                      child: ControllerBottomOverlay(
                         child: _MeasureSize(
                           onChange: _handleBottomActionBarSizeChanged,
                           child: getBottomActionBar(themedPageContext),
@@ -6959,98 +7092,16 @@ class _AppPageState extends State<AppPage> with WidgetsBindingObserver {
               ),
               bottomNavigationBar: widget.isEmbedded
                   ? null
-                  : _MeasureSize(
-                      onChange: _handleBottomActionBarSizeChanged,
-                      child: getBottomActionBar(themedPageContext),
+                  : ControllerBottomOverlay(
+                      child: _MeasureSize(
+                        onChange: _handleBottomActionBarSizeChanged,
+                        child: getBottomActionBar(themedPageContext),
+                      ),
                     ),
             ),
           );
         },
       ),
-    );
-  }
-}
-
-class _ScrollLinkedAppPageFooter extends StatefulWidget {
-  const _ScrollLinkedAppPageFooter({
-    super.key,
-    required this.scrollController,
-    required this.child,
-  });
-
-  final ScrollController scrollController;
-  final Widget child;
-
-  @override
-  State<_ScrollLinkedAppPageFooter> createState() =>
-      _ScrollLinkedAppPageFooterState();
-}
-
-class _ScrollLinkedAppPageFooterState
-    extends State<_ScrollLinkedAppPageFooter> {
-  bool _footerExpanded = true;
-  double _previousOffset = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.scrollController.addListener(_onScroll);
-  }
-
-  @override
-  void didUpdateWidget(covariant _ScrollLinkedAppPageFooter oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.scrollController != widget.scrollController) {
-      oldWidget.scrollController.removeListener(_onScroll);
-      widget.scrollController.addListener(_onScroll);
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.scrollController.removeListener(_onScroll);
-    super.dispose();
-  }
-
-  void _onScroll() {
-    final ScrollController controller = widget.scrollController;
-    if (!controller.hasClients) {
-      return;
-    }
-    final double currentOffset = controller.offset;
-    final double delta = currentOffset - _previousOffset;
-    _previousOffset = currentOffset;
-    if (currentOffset <= 24) {
-      if (!_footerExpanded) {
-        setState(() {
-          _footerExpanded = true;
-        });
-      }
-      return;
-    }
-    const double scrollSensitivity = 10;
-    if (delta > scrollSensitivity) {
-      if (_footerExpanded) {
-        setState(() {
-          _footerExpanded = false;
-        });
-      }
-    } else if (delta < -scrollSensitivity) {
-      if (!_footerExpanded) {
-        setState(() {
-          _footerExpanded = true;
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedSlide(
-      offset: _footerExpanded ? Offset.zero : const Offset(0, 1.0),
-      duration: const Duration(milliseconds: 240),
-      curve: Curves.fastOutSlowIn,
-      child: widget.child,
     );
   }
 }

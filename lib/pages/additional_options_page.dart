@@ -7,6 +7,7 @@ import 'package:obtainium/app_sources/github.dart';
 import 'package:obtainium/utils/update_health.dart' show updateHealthSectionKey;
 import 'package:obtainium/components/custom_app_bar.dart';
 import 'package:obtainium/components/generated_form_renderer.dart';
+import 'package:obtainium/components/ui_widgets.dart' show TvFocusRing;
 import 'package:obtainium/components/version_regex_assist_dialog.dart';
 import 'package:obtainium/custom_errors.dart';
 import 'package:obtainium/providers/apps_provider.dart';
@@ -16,6 +17,8 @@ import 'package:obtainium/providers/virustotal_provider.dart';
 import 'package:obtainium/theme/app_dialog_theme.dart';
 import 'package:obtainium/theme/app_page_icon_colors.dart';
 import 'package:obtainium/theme/app_theme_accent.dart';
+import 'package:obtainium/utils/controller_navigation.dart'
+    show ControllerBottomOverlay;
 import 'package:provider/provider.dart';
 
 import 'page_route_slide_up.dart';
@@ -732,43 +735,52 @@ class _AdditionalOptionsPageState extends State<AdditionalOptionsPage> {
           backgroundColor: scaffoldBackground,
           floatingActionButton: Padding(
             padding: EdgeInsets.only(bottom: fabBottomPadding),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                FloatingActionButton.small(
-                  heroTag: 'additional_options_cancel',
-                  tooltip: tr('cancel'),
-                  onPressed: _saving
-                      ? null
-                      : () => _handleLeaveRequest(context, pageThemeForPage),
-                  child: const Icon(Icons.close),
-                ),
-                const SizedBox(height: 12),
-                FloatingActionButton(
-                  heroTag: 'additional_options_save',
-                  tooltip: tr('continue'),
-                  backgroundColor: canSave ? null : disabledSaveFabColor,
-                  foregroundColor: canSave
-                      ? null
-                      : colorScheme.onSurface.withValues(alpha: 0.48),
-                  elevation: canSave ? null : 0,
-                  onPressed: canSave ? _onSave : null,
-                  child: _saving
-                      ? Builder(
-                          builder: (indicatorContext) {
-                            return ExpressiveLoadingIndicator(
-                              color: IconTheme.of(indicatorContext).color,
-                              constraints: const BoxConstraints.tightFor(
-                                width: 26,
-                                height: 26,
-                              ),
-                            );
-                          },
-                        )
-                      : const Icon(Icons.check),
-                ),
-              ],
+            child: ControllerBottomOverlay(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  TvFocusRing(
+                    borderRadius: BorderRadius.circular(14),
+                    child: FloatingActionButton.small(
+                      heroTag: 'additional_options_cancel',
+                      tooltip: tr('cancel'),
+                      onPressed: _saving
+                          ? null
+                          : () =>
+                              _handleLeaveRequest(context, pageThemeForPage),
+                      child: const Icon(Icons.close),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TvFocusRing(
+                    borderRadius: BorderRadius.circular(18),
+                    child: FloatingActionButton(
+                      heroTag: 'additional_options_save',
+                      tooltip: tr('continue'),
+                      backgroundColor: canSave ? null : disabledSaveFabColor,
+                      foregroundColor: canSave
+                          ? null
+                          : colorScheme.onSurface.withValues(alpha: 0.48),
+                      elevation: canSave ? null : 0,
+                      onPressed: canSave ? _onSave : null,
+                      child: _saving
+                          ? Builder(
+                              builder: (indicatorContext) {
+                                return ExpressiveLoadingIndicator(
+                                  color: IconTheme.of(indicatorContext).color,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 26,
+                                    height: 26,
+                                  ),
+                                );
+                              },
+                            )
+                          : const Icon(Icons.check),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,

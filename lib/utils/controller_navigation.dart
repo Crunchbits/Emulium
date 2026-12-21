@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -55,6 +56,7 @@ class ControllerScopeCallbacks {
     this.onSearch,
     this.onEdit,
     this.onStartAction,
+    this.onStartWhileTyping,
     this.onBack,
   });
 
@@ -66,6 +68,7 @@ class ControllerScopeCallbacks {
   final bool Function()? onSearch;
   final bool Function()? onEdit;
   final bool Function()? onStartAction;
+  final bool Function()? onStartWhileTyping;
   final bool Function()? onBack;
 }
 
@@ -226,6 +229,9 @@ class ControllerNavigation {
   static bool dispatchStartAction() =>
       _dispatchTopDown((ControllerScopeCallbacks s) => s.onStartAction);
 
+  static bool dispatchStartWhileTyping() =>
+      _dispatchTopDown((ControllerScopeCallbacks s) => s.onStartWhileTyping);
+
   static bool dispatchBack(GlobalKey<NavigatorState>? navigatorKey) {
     if (_dispatchTopDown((ControllerScopeCallbacks s) => s.onBack)) {
       return true;
@@ -312,6 +318,24 @@ class ControllerNavigation {
     final FocusNode? primary = FocusManager.instance.primaryFocus;
     if (primary == null) return false;
     return isContextDescendantOf(primary.context, rootContext);
+  }
+
+  /// Whether [ctx] is currently mounted, not inside an active [Offstage], and
+  /// laid out with non-empty size.
+  static bool isContextVisibleOnScreen(BuildContext? ctx) {
+    if (ctx == null || !ctx.mounted) return false;
+    bool hidden = false;
+    ctx.visitAncestorElements((Element element) {
+      final Widget w = element.widget;
+      if (w is Offstage && w.offstage) {
+        hidden = true;
+        return false;
+      }
+      return true;
+    });
+    if (hidden) return false;
+    final RenderObject? ro = ctx.findRenderObject();
+    return ro is RenderBox && ro.attached && ro.hasSize && !ro.size.isEmpty;
   }
 
   static bool isValidVisibleFocusNode(FocusNode? node) {
@@ -463,6 +487,415 @@ class ControllerNavigation {
     });
   }
 
+  static final Set<BuildContext> _bottomOverlayContexts = <BuildContext>{};
+  static final Set<BuildContext> _topOverlayContexts = <BuildContext>{};
+  static FocusNode? _lastContentNodeBeforeBottomOverlay;
+
+  static void _registerBottomOverlay(BuildContext ctx) {
+    _bottomOverlayContexts.add(ctx);
+  }
+
+  static void _unregisterBottomOverlay(BuildContext ctx) {
+    _bottomOverlayContexts.remove(ctx);
+  }
+
+  static void _registerTopOverlay(BuildContext ctx) {
+    _topOverlayContexts.add(ctx);
+  }
+
+  static void _unregisterTopOverlay(BuildContext ctx) {
+    _topOverlayContexts.remove(ctx);
+  }
+
+  static bool isInsideBottomOverlay(BuildContext? ctx) {
+    if (ctx == null || !ctx.mounted) return false;
+    return ctx.findAncestorWidgetOfExactType<ControllerBottomOverlay>() != null;
+  }
+
+  static bool isInsideTopOverlay(BuildContext? ctx) {
+    if (ctx == null || !ctx.mounted) return false;
+    return ctx.findAncestorWidgetOfExactType<ControllerTopOverlay>() != null ||
+        ctx.findAncestorWidgetOfExactType<SliverAppBar>() != null ||
+        ctx.findAncestorWidgetOfExactType<AppBar>() != null;
+  }
+
+  static Rect? _globalRectOf(BuildContext? ctx) {
+    if (ctx == null || !ctx.mounted) return null;
+    final RenderObject? ro = ctx.findRenderObject();
+    if (ro is! RenderBox || !ro.attached || !ro.hasSize || ro.size.isEmpty) {
+      return null;
+    }
+    return ro.localToGlobal(Offset.zero) & ro.size;
+  }
+
+  static bool _isOverlayActiveForRoute(BuildContext overlayCtx) {
+    if (!isContextVisibleOnScreen(overlayCtx)) return false;
+    final ModalRoute<dynamic>? route = ModalRoute.of(overlayCtx);
+    if (route != null && !route.isCurrent) return false;
+    return true;
+  }
+
+  /// Ensures [node] stays comfortably visible inside its enclosing vertical
+  /// [Scrollable], clearing any overlapping top [ControllerTopOverlay] (e.g.
+  /// pinned `CustomAppBar`) and bottom [ControllerBottomOverlay] (e.g. FABs,
+  /// floating nav bar, or details action bar).
+  static void ensureFocusedNodeVisibleWithClearance(FocusNode? node) {
+    if (!focusHighlightActive.value) return;
+    if (!isValidVisibleFocusNode(node)) return;
+    final BuildContext? nodeCtx = node!.context;
+    if (nodeCtx == null || !nodeCtx.mounted) return;
+    if (ModalRoute.of(nodeCtx) is PopupRoute) return;
+    if (isInsideBottomOverlay(nodeCtx) || isInsideTopOverlay(nodeCtx)) return;
+
+    final ScrollableState? scrollable = Scrollable.maybeOf(nodeCtx);
+    if (scrollable == null) return;
+    if (scrollable.axisDirection != AxisDirection.down &&
+        scrollable.axisDirection != AxisDirection.up) {
+      return;
+    }
+    final ScrollPosition position = scrollable.position;
+    if (!position.hasPixels || !position.hasContentDimensions) return;
+
+    final Rect? viewportRect = _globalRectOf(scrollable.context);
+    final Rect? itemRect = _globalRectOf(nodeCtx);
+    if (viewportRect == null || itemRect == null) return;
+
+    double safeTop = viewportRect.top + 8.0;
+    double safeBottom = viewportRect.bottom - 8.0;
+
+    for (final BuildContext topCtx in _topOverlayContexts.toList()) {
+      if (!_isOverlayActiveForRoute(topCtx)) continue;
+      final Rect? topRect = _globalRectOf(topCtx);
+      if (topRect == null) continue;
+      if (topRect.right <= viewportRect.left + 8.0 ||
+          topRect.left >= viewportRect.right - 8.0) {
+        continue;
+      }
+      if (topRect.top < viewportRect.center.dy &&
+          topRect.bottom > viewportRect.top &&
+          topRect.bottom < viewportRect.bottom - 64.0) {
+        safeTop = math.max(safeTop, topRect.bottom + 8.0);
+      }
+    }
+
+    for (final BuildContext bottomCtx in _bottomOverlayContexts.toList()) {
+      if (!_isOverlayActiveForRoute(bottomCtx)) continue;
+      final Rect? bottomRect = _globalRectOf(bottomCtx);
+      if (bottomRect == null) continue;
+      if (bottomRect.right <= viewportRect.left + 8.0 ||
+          bottomRect.left >= viewportRect.right - 8.0) {
+        continue;
+      }
+      if (bottomRect.bottom > viewportRect.center.dy &&
+          bottomRect.top < viewportRect.bottom &&
+          bottomRect.top > viewportRect.top + 64.0) {
+        safeBottom = math.min(safeBottom, bottomRect.top - 12.0);
+      }
+    }
+
+    if (safeBottom <= safeTop + 24.0) {
+      safeTop = viewportRect.top + 12.0;
+      safeBottom = viewportRect.bottom - 12.0;
+    }
+
+    final double safeBandHeight = safeBottom - safeTop;
+    double? targetPixels;
+    if (itemRect.bottom > safeBottom) {
+      double delta = itemRect.bottom - safeBottom;
+      if (itemRect.height < safeBandHeight - 16.0) {
+        delta = math.min(
+          delta + 8.0,
+          math.max(delta, itemRect.top - safeTop - 4.0),
+        );
+      }
+      targetPixels = (position.pixels + delta).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+    } else if (itemRect.top < safeTop) {
+      double delta = safeTop - itemRect.top;
+      if (itemRect.height < safeBandHeight - 16.0) {
+        delta = math.min(
+          delta + 8.0,
+          math.max(delta, safeBottom - itemRect.bottom - 4.0),
+        );
+      }
+      targetPixels = (position.pixels - delta).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+    }
+
+    if (targetPixels != null && (targetPixels - position.pixels).abs() >= 1.5) {
+      unawaited(
+        position.animateTo(
+          targetPixels,
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    }
+  }
+
+  /// Handles D-pad / Left-joystick Up and Down so that:
+  /// - Up stays inside a scrollable list until the top item is reached (never
+  ///   jumping prematurely to pinned header buttons).
+  /// - Down scrolls through all items and, once at the bottom, enters any
+  ///   overlapping [ControllerBottomOverlay] (e.g. bottom FABs / action bar).
+  /// - Up from a [ControllerBottomOverlay] moves up within the overlay and then
+  ///   returns cleanly to the last content item above it.
+  static bool handleVerticalDirectionalKey({required bool goingDown}) {
+    final FocusNode? primary = FocusManager.instance.primaryFocus;
+    if (!isValidVisibleFocusNode(primary)) return false;
+    final BuildContext? primaryCtx = primary!.context;
+    if (primaryCtx == null || !primaryCtx.mounted) return false;
+    if (ModalRoute.of(primaryCtx) is PopupRoute) return false;
+
+    final Rect? curRect = _globalRectOf(primaryCtx);
+    if (curRect == null) return false;
+
+    FocusNode? pickNearestVertical(
+      Iterable<FocusNode> candidates, {
+      required bool below,
+    }) {
+      FocusNode? best;
+      double bestPrimaryGap = double.infinity;
+      double bestHorizontalPenalty = double.infinity;
+      for (final FocusNode node in candidates) {
+        if (identical(node, primary)) continue;
+        final Rect? rect = _globalRectOf(node.context);
+        if (rect == null) continue;
+        if (below) {
+          if (rect.center.dy <= curRect.bottom - 4.0 ||
+              rect.bottom <= curRect.bottom + 1.0) {
+            continue;
+          }
+        } else {
+          if (rect.center.dy >= curRect.top + 4.0 ||
+              rect.top >= curRect.top - 1.0) {
+            continue;
+          }
+        }
+        final double verticalGap = below
+            ? math.max(0.0, rect.top - curRect.bottom)
+            : math.max(0.0, curRect.top - rect.bottom);
+        final bool horizOverlap =
+            rect.right > curRect.left + 2.0 && rect.left < curRect.right - 2.0;
+        final double dx = (rect.center.dx - curRect.center.dx).abs();
+        final double horizontalPenalty = horizOverlap ? dx * 0.25 : dx + 1000.0;
+        if (verticalGap < bestPrimaryGap - 6.0 ||
+            ((verticalGap - bestPrimaryGap).abs() <= 6.0 &&
+                horizontalPenalty < bestHorizontalPenalty)) {
+          best = node;
+          bestPrimaryGap = verticalGap;
+          bestHorizontalPenalty = horizontalPenalty;
+        }
+      }
+      return best;
+    }
+
+    // 1. Inside a ControllerBottomOverlay (FABs, floating nav, details footer).
+    if (isInsideBottomOverlay(primaryCtx)) {
+      BuildContext? enclosingOverlayCtx;
+      for (final BuildContext ctx in _bottomOverlayContexts.toList()) {
+        if (isContextDescendantOf(primaryCtx, ctx)) {
+          enclosingOverlayCtx = ctx;
+          break;
+        }
+      }
+      if (enclosingOverlayCtx != null) {
+        final FocusScopeNode scope = FocusScope.of(enclosingOverlayCtx);
+        final List<FocusNode> overlayNodes = <FocusNode>[
+          for (final FocusNode node in scope.traversalDescendants)
+            if (isValidVisibleFocusNode(node) &&
+                isContextDescendantOf(node.context, enclosingOverlayCtx))
+              node,
+        ];
+        final FocusNode? inOverlayTarget = pickNearestVertical(
+          overlayNodes,
+          below: goingDown,
+        );
+        if (inOverlayTarget != null) {
+          inOverlayTarget.requestFocus();
+          return true;
+        }
+      }
+      if (goingDown) {
+        return true;
+      }
+      // Pressing Up from the top row of the bottom overlay returns to the
+      // last focused content item above it.
+      final FocusNode? remembered = _lastContentNodeBeforeBottomOverlay;
+      if (isValidVisibleFocusNode(remembered) &&
+          !isInsideBottomOverlay(remembered!.context) &&
+          isContextVisibleOnScreen(remembered.context)) {
+        remembered.requestFocus();
+        return true;
+      }
+      final FocusScopeNode scope = FocusScope.of(primaryCtx);
+      final Rect overlayRect = _globalRectOf(enclosingOverlayCtx) ?? curRect;
+      FocusNode? lowestAbove;
+      double lowestBottom = -double.infinity;
+      for (final FocusNode node in scope.traversalDescendants) {
+        if (!isValidVisibleFocusNode(node)) continue;
+        if (isInsideBottomOverlay(node.context) ||
+            isInsideTopOverlay(node.context)) {
+          continue;
+        }
+        final Rect? rect = _globalRectOf(node.context);
+        if (rect == null) continue;
+        if (rect.right <= overlayRect.left + 8.0 ||
+            rect.left >= overlayRect.right - 8.0) {
+          continue;
+        }
+        if (rect.bottom > lowestBottom) {
+          lowestBottom = rect.bottom;
+          lowestAbove = node;
+        }
+      }
+      if (lowestAbove != null) {
+        lowestAbove.requestFocus();
+        return true;
+      }
+      return false;
+    }
+
+    // 2. Inside a pinned top header: let normal traversal handle Up/Down.
+    if (isInsideTopOverlay(primaryCtx)) {
+      return false;
+    }
+
+    // 3. Inside a vertical Scrollable body.
+    final ScrollableState? scrollable = Scrollable.maybeOf(primaryCtx);
+    if (scrollable == null) return false;
+    if (scrollable.axisDirection != AxisDirection.down &&
+        scrollable.axisDirection != AxisDirection.up) {
+      return false;
+    }
+    final Rect? viewportRect = _globalRectOf(scrollable.context);
+    if (viewportRect == null) return false;
+
+    FocusNode? findBestInScrollable({required bool below}) {
+      if (!scrollable.mounted) return null;
+      final FocusScopeNode scope = FocusScope.of(scrollable.context);
+      final List<FocusNode> bodyNodes = <FocusNode>[
+        for (final FocusNode node in scope.traversalDescendants)
+          if (isValidVisibleFocusNode(node) &&
+              isContextDescendantOf(node.context, scrollable.context) &&
+              !isInsideTopOverlay(node.context) &&
+              !isInsideBottomOverlay(node.context))
+            node,
+      ];
+      return pickNearestVertical(bodyNodes, below: below);
+    }
+
+    bool focusMatchingBottomOverlay() {
+      final List<FocusNode> fabNodes = <FocusNode>[];
+      final List<FocusNode> allOverlayNodes = <FocusNode>[];
+      for (final BuildContext overlayCtx in _bottomOverlayContexts.toList()) {
+        if (!_isOverlayActiveForRoute(overlayCtx)) continue;
+        final Rect? overlayRect = _globalRectOf(overlayCtx);
+        if (overlayRect == null) continue;
+        if (overlayRect.right <= viewportRect.left + 8.0 ||
+            overlayRect.left >= viewportRect.right - 8.0) {
+          continue;
+        }
+        final FocusScopeNode scope = FocusScope.of(overlayCtx);
+        for (final FocusNode node in scope.traversalDescendants) {
+          if (!isValidVisibleFocusNode(node)) continue;
+          if (!isContextDescendantOf(node.context, overlayCtx)) continue;
+          allOverlayNodes.add(node);
+          if (node.context?.findAncestorWidgetOfExactType<
+                  FloatingActionButton>() !=
+              null) {
+            fabNodes.add(node);
+          }
+        }
+      }
+      final List<FocusNode> pool = fabNodes.isNotEmpty
+          ? fabNodes
+          : allOverlayNodes;
+      if (pool.isEmpty) return false;
+      FocusNode? best;
+      double bestTop = double.infinity;
+      double bestDx = double.infinity;
+      for (final FocusNode node in pool) {
+        final Rect? rect = _globalRectOf(node.context);
+        if (rect == null) continue;
+        final double dx = (rect.center.dx - curRect.center.dx).abs();
+        if (rect.top < bestTop - 12.0 ||
+            ((rect.top - bestTop).abs() <= 12.0 && dx < bestDx)) {
+          best = node;
+          bestTop = rect.top;
+          bestDx = dx;
+        }
+      }
+      if (best != null) {
+        _lastContentNodeBeforeBottomOverlay = primary;
+        best.requestFocus();
+        return true;
+      }
+      return false;
+    }
+
+    final ScrollPosition position = scrollable.position;
+    final bool hasScrollDims =
+        position.hasPixels && position.hasContentDimensions;
+
+    if (!goingDown) {
+      final FocusNode? above = findBestInScrollable(below: false);
+      if (above != null) {
+        above.requestFocus();
+        return true;
+      }
+      if (hasScrollDims && position.pixels > position.minScrollExtent + 1.5) {
+        final double step = math.max(140.0, viewportRect.height * 0.4);
+        final double target = math.max(
+          position.minScrollExtent,
+          position.pixels - step,
+        );
+        position.jumpTo(target);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!focusHighlightActive.value || !scrollable.mounted) return;
+          final FocusNode? revealed = findBestInScrollable(below: false);
+          revealed?.requestFocus();
+        });
+        return true;
+      }
+      // At the very top of the scrollable list: allow Up to move into the
+      // header (CustomAppBar) naturally.
+      return false;
+    }
+
+    // Going Down inside the scrollable body:
+    final FocusNode? below = findBestInScrollable(below: true);
+    if (below != null) {
+      below.requestFocus();
+      return true;
+    }
+    if (hasScrollDims && position.pixels < position.maxScrollExtent - 2.0) {
+      final double step = math.max(140.0, viewportRect.height * 0.4);
+      final double target = math.min(
+        position.maxScrollExtent,
+        position.pixels + step,
+      );
+      position.jumpTo(target);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!focusHighlightActive.value || !scrollable.mounted) return;
+        final FocusNode? revealed = findBestInScrollable(below: true);
+        if (revealed != null) {
+          revealed.requestFocus();
+        } else if (position.hasPixels &&
+            position.hasContentDimensions &&
+            position.pixels >= position.maxScrollExtent - 2.0) {
+          focusMatchingBottomOverlay();
+        }
+      });
+      return true;
+    }
+    return focusMatchingBottomOverlay();
+  }
+
   static bool isControllerOrDirectionalKey(LogicalKeyboardKey key) {
     return key == LogicalKeyboardKey.arrowUp ||
         key == LogicalKeyboardKey.arrowDown ||
@@ -483,6 +916,67 @@ class ControllerNavigation {
         key == LogicalKeyboardKey.gameButtonThumbLeft ||
         key == LogicalKeyboardKey.gameButtonThumbRight;
   }
+}
+
+/// Marks a floating bottom UI chrome region (e.g. FABs, floating nav pill,
+/// App Details footer) so controller navigation:
+/// 1. Keeps focused scrollable content scrolled clear above it.
+/// 2. Routes Down-arrow focus into it once the user reaches the bottom of the
+///    scrollable page content (and Up returns to the last content item).
+class ControllerBottomOverlay extends StatefulWidget {
+  const ControllerBottomOverlay({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<ControllerBottomOverlay> createState() =>
+      _ControllerBottomOverlayState();
+}
+
+class _ControllerBottomOverlayState extends State<ControllerBottomOverlay> {
+  @override
+  void initState() {
+    super.initState();
+    ControllerNavigation._registerBottomOverlay(context);
+  }
+
+  @override
+  void dispose() {
+    ControllerNavigation._unregisterBottomOverlay(context);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// Marks a pinned top header (e.g. [CustomAppBar]) so controller navigation
+/// clears it when scrolling focused items into view and avoids jumping Up into
+/// it before the user reaches the top of a scrollable list.
+class ControllerTopOverlay extends StatefulWidget {
+  const ControllerTopOverlay({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<ControllerTopOverlay> createState() => _ControllerTopOverlayState();
+}
+
+class _ControllerTopOverlayState extends State<ControllerTopOverlay> {
+  @override
+  void initState() {
+    super.initState();
+    ControllerNavigation._registerTopOverlay(context);
+  }
+
+  @override
+  void dispose() {
+    ControllerNavigation._unregisterTopOverlay(context);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// App-wide host placed inside [MaterialApp.builder] that:
@@ -539,6 +1033,7 @@ class _ControllerStartIntent extends Intent {
 
 class _ControllerNavigationHostState extends State<ControllerNavigationHost> {
   bool _recoveryScheduled = false;
+  bool _visibilityScrollScheduled = false;
 
   @override
   void initState() {
@@ -565,7 +1060,21 @@ class _ControllerNavigationHostState extends State<ControllerNavigationHost> {
   void _handlePrimaryFocusChanged() {
     if (!mounted || !ControllerNavigation.focusHighlightActive.value) return;
     final FocusNode? primary = FocusManager.instance.primaryFocus;
-    if (ControllerNavigation.isValidVisibleFocusNode(primary)) return;
+    if (ControllerNavigation.isValidVisibleFocusNode(primary)) {
+      if (!_visibilityScrollScheduled) {
+        _visibilityScrollScheduled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _visibilityScrollScheduled = false;
+          if (!mounted || !ControllerNavigation.focusHighlightActive.value) {
+            return;
+          }
+          ControllerNavigation.ensureFocusedNodeVisibleWithClearance(
+            FocusManager.instance.primaryFocus,
+          );
+        });
+      }
+      return;
+    }
     if (_recoveryScheduled) return;
     _recoveryScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -665,6 +1174,29 @@ class _ControllerNavigationHostState extends State<ControllerNavigationHost> {
         shortcuts: shortcuts,
         child: Actions(
           actions: <Type, Action<Intent>>{
+            DirectionalFocusIntent: CallbackAction<DirectionalFocusIntent>(
+              onInvoke: (DirectionalFocusIntent intent) {
+                ControllerNavigation.activateFocusHighlight();
+                final FocusNode? primary = FocusManager.instance.primaryFocus;
+                if (!ControllerNavigation.isValidVisibleFocusNode(primary)) {
+                  ControllerNavigation.recoverFocusInActiveRoute(
+                    widget.navigatorKey,
+                  );
+                  return null;
+                }
+                if (!_isEditableTextFocused() &&
+                    (intent.direction == TraversalDirection.up ||
+                        intent.direction == TraversalDirection.down)) {
+                  if (ControllerNavigation.handleVerticalDirectionalKey(
+                    goingDown: intent.direction == TraversalDirection.down,
+                  )) {
+                    return null;
+                  }
+                }
+                primary!.focusInDirection(intent.direction);
+                return null;
+              },
+            ),
             _ControllerBackIntent: CallbackAction<_ControllerBackIntent>(
               onInvoke: (_ControllerBackIntent _) {
                 if (_isEditableTextFocused()) {
@@ -728,7 +1260,10 @@ class _ControllerNavigationHostState extends State<ControllerNavigationHost> {
             ),
             _ControllerStartIntent: CallbackAction<_ControllerStartIntent>(
               onInvoke: (_ControllerStartIntent _) {
-                if (_isEditableTextFocused()) return null;
+                if (_isEditableTextFocused()) {
+                  ControllerNavigation.dispatchStartWhileTyping();
+                  return null;
+                }
                 ControllerNavigation.dispatchStartAction();
                 return null;
               },
